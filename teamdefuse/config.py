@@ -3,7 +3,16 @@ from __future__ import annotations
 
 import copy
 import os
-import tomllib
+try:
+    import tomllib                      # Python 3.11+
+except ModuleNotFoundError:             # Python 3.8-3.10: same API from the tomli package
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError as e:
+        raise SystemExit(
+            "TeamDefuse needs a TOML reader on Python < 3.11:\n"
+            "    pip install tomli        (or: sudo apt install python3-tomli)"
+        ) from e
 from pathlib import Path
 from typing import Any
 

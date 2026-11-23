@@ -1,3 +1,4 @@
 pygame>=2.5
 pyserial>=3.5
+tomli>=2.0; python_version < "3.11"
 pytest>=8          # tests only

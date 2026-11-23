@@ -1,7 +1,7 @@
 # TeamDefuse – main controller (Arduino Uno Q, Linux side)
 
 Game state machine, CRT-style screen, AI voice and sound for the TeamDefuse bomb-defusal box.
-Python 3.11+ with pygame. It runs on the Uno Q's Debian side and on any laptop with simulated
+Python 3.8+ with pygame (on Python < 3.11 also `pip install tomli`). It runs on the Uno Q's Debian side and on any laptop with simulated
 inputs.
 
 ```
@@ -118,7 +118,7 @@ When a board reconnects mid-game, the Q re-sends its state (`ARM`, then `ENABLE`
 ## Deploying on the Uno Q
 
 ```
-sudo apt install python3-pygame python3-serial espeak-ng
+sudo apt install python3-pygame python3-serial python3-tomli espeak-ng
 git clone <this repo> ~/teamdefuse && cd ~/teamdefuse
 python3 tools/make_placeholder_voices.py           # optional: robotic placeholder voice
 cp deploy/teamdefuse.service ~/.config/systemd/user/ && systemctl --user enable --now teamdefuse
