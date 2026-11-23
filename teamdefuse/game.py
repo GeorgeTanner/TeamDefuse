@@ -1,0 +1,817 @@
+"""TeamDefuse game state machine.
+
+All game rules live here. It never touches pygame, serial or GPIO directly: inputs arrive
+as method calls (module messages, hardware events, key presses, facilitator actions) and
+outputs go through three small interfaces (bus, hardware, announcer). That keeps it fully
+testable with a fake clock.
+
+Time: `self.t` is the game clock: seconds the game has actually been running (excludes
+pauses, intro, standby). Penalties do not move `t`; they are added to `self.penalty` and
+reduce the remaining time.
+"""
+from __future__ import annotations
+
+import logging
+import random
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Protocol
+
+from . import protocol
+from .bus import BusEvent, ModuleBus
+from .hardware import Hardware, HwEvent
+from .protocol import Message
+from .puzzles import CaptchaPuzzle, PasswordPuzzle
+
+log = logging.getLogger("game")
+
+
+class Phase(str, Enum):
+    BOOT = "BOOT"
+    STANDBY = "STANDBY"
+    INTRO = "INTRO"
+    RUNNING = "RUNNING"
+    FINALE = "FINALE"
+    WIN = "WIN"
+    LOSE = "LOSE"
+
+
+IN_GAME = (Phase.RUNNING, Phase.FINALE)
+
+
+class ModState(str, Enum):
+    LOCKED = "LOCKED"     # not yet reachable by players
+    ACTIVE = "ACTIVE"
+    SOLVED = "SOLVED"
+
+
+class SimonState(str, Enum):
+    WAITING = "WAITING"   # not triggered yet
+    ACTIVE = "ACTIVE"
+    DONE = "DONE"
+
+
+class Announcer(Protocol):
+    def say(self, trigger: str, priority: str = "normal", tier: int = 0) -> bool: ...
+    def sfx(self, name: str) -> None: ...
+    def stop_voice(self) -> None: ...
+
+
+@dataclass
+class Module:
+    name: str
+    label: str
+    local: bool                 # handled on the Uno Q itself (no module board)
+    cartridge: bool = False
+    eject: str = "module"
+    state: ModState = ModState.LOCKED
+    online: bool = False
+    progress: tuple[int, int] = (0, 0)
+    reported: str = ""          # last STATE: the board reported
+    activated_at: float = 0.0
+    solved_at: float | None = None
+    last_progress: float = 0.0
+    hints_given: int = 0
+    strikes: int = 0
+
+    @property
+    def ok(self) -> bool:
+        return self.local or self.online
+
+
+LABELS = {
+    "PASSWORD": "ACCESS CONTROL",
+    "LIGHTBOARD": "POWER GRID",
+    "RADIO": "SIGNAL DECRYPT",
+    "CAPTCHA": "IDENT VERIFY",
+    "SIMON": "SELF-DESTRUCT",
+    "WIRES": "MANUAL OVERRIDE",
+}
+
+
+@dataclass
+class Flash:
+    text: str
+    style: str          # "ok" | "warn" | "alert" | "info"
+    until: float
+
+
+@dataclass
+class LogEntry:
+    t: float
+    text: str
+
+
+class Game:
+    def __init__(self, cfg, bus: ModuleBus, hw: Hardware, announcer: Announcer,
+                 rng: random.Random | None = None) -> None:
+        self.cfg = cfg
+        self.bus = bus
+        self.hw = hw
+        self.ann = announcer
+        self.rng = rng or random.Random()
+
+        g = cfg.get_path
+        self.duration = float(g("timer.duration", 2700))
+        self.timer_enabled = bool(g("timer.enabled", True))
+        self.on_zero = str(g("timer.on_zero", "lose"))
+        self.strike_penalty = float(g("strikes.penalty_seconds", 30))
+        self.max_strikes = int(g("strikes.max", 0))
+        self.tiers = [float(x) for x in g("ai.instability_tiers", [900, 1800])]
+        self.hint_tiers = [float(x) for x in g("hints.tiers", [90, 180, 300])]
+        self.hint_cooldown = float(g("hints.cooldown", 60))
+        self.hints_enabled = bool(g("hints.enabled", True))
+        self.red_herrings = bool(g("ai.red_herrings", True))
+        self.rh_gap = (float(g("ai.red_herring_min_gap", 150)), float(g("ai.red_herring_max_gap", 300)))
+        self.simon_delay = float(g("simon.auto_trigger_after", 240))
+        self.simon_forfeit = float(g("simon.forfeit_seconds", 60))
+        self.simon_timeout = float(g("simon.timeout", 300))
+        self.simon_skip_offline = bool(g("simon.skip_if_offline", True))
+        self.slot_count = int(g("slots.count", 3))
+        self.lock_delay = float(g("slots.lock_delay", 0.4))
+        self.wrong_cut = str(g("finale.wrong_cut", "strike"))
+        self.boot_min = float(g("boot.min_duration", 7))
+        self.boot_timeout = float(g("boot.module_timeout", 20))
+        self.intro_duration = float(g("intro.duration", 16))
+
+        self.modules: dict[str, Module] = {}
+        self.modules["PASSWORD"] = Module("PASSWORD", LABELS["PASSWORD"], local=True)
+        self.modules["CAPTCHA"] = Module("CAPTCHA", LABELS["CAPTCHA"], local=True, cartridge=True, eject="local")
+        for name, mc in (g("modules", {}) or {}).items():
+            if not mc.get("enabled", True):
+                continue
+            self.modules[name] = Module(name, LABELS.get(name, name), local=False,
+                                        cartridge=bool(mc.get("cartridge", False)),
+                                        eject=str(mc.get("eject", "module")))
+
+        self.phase = Phase.BOOT
+        self.phase_since = 0.0          # wall clock
+        self.now = 0.0                  # wall clock (monotonic), last update
+        self.paused = False
+        self._new_game_state()
+
+    # ======================================================================== state
+    def _new_game_state(self) -> None:
+        self.t = 0.0
+        self.penalty = 0.0
+        self.strikes = 0
+        self.tier = 0
+        self.password = PasswordPuzzle.from_config(self.cfg)
+        self.captcha = CaptchaPuzzle.from_config(self.cfg)
+        self.simon = SimonState.WAITING
+        self.simon_mode = ""
+        self.simon_runs = 0
+        self.simon_started = 0.0
+        self.simon_due: float | None = None
+        self.simon_repeat_pending = False
+        self.simon_progress = (0, 0)
+        self.slots = [False] * self.slot_count
+        self.slot_locked = [False] * self.slot_count
+        self._pending_locks: dict[int, float] = {}
+        self.events: list[LogEntry] = []
+        self.flash: Flash | None = None
+        self.last_hint_t = -1e9
+        self.next_herring = 0.0
+        self.warned: set[int] = set()
+        self.overtime = False
+        self.result_reason = ""
+        self.dnp_presses = 0
+        self.last_dnp_test = -1e9
+        for m in self.modules.values():
+            m.state = ModState.LOCKED
+            m.progress = (0, 0)
+            m.activated_at = m.last_progress = 0.0
+            m.solved_at = None
+            m.hints_given = m.strikes = 0
+
+    # ======================================================================= helpers
+    @property
+    def remaining(self) -> float:
+        return self.duration - self.t - self.penalty
+
+    @property
+    def bus_modules(self) -> list[Module]:
+        return [m for m in self.modules.values() if not m.local]
+
+    @property
+    def cartridges_inserted(self) -> int:
+        return sum(self.slots)
+
+    def mod(self, name: str) -> Module | None:
+        return self.modules.get(name)
+
+    def _say(self, trigger: str, priority: str = "normal") -> None:
+        self.ann.say(trigger, priority, self.tier)
+
+    def _flash(self, text: str, style: str = "info", seconds: float = 3.0) -> None:
+        self.flash = Flash(text, style, self.now + seconds)
+
+    def _log(self, text: str) -> None:
+        log.info("[%s t=%.0f] %s", self.phase.value, self.t, text)
+        if self.phase in IN_GAME or self.phase in (Phase.WIN, Phase.LOSE):
+            self.events.append(LogEntry(self.t, text))
+
+    def _send(self, name: str, message: Message) -> None:
+        m = self.modules.get(name)
+        if m and not m.local:
+            self.bus.send(name, message)
+
+    def _set_phase(self, phase: Phase) -> None:
+        log.info("phase %s -> %s", self.phase.value, phase.value)
+        self.phase = phase
+        self.phase_since = self.now
+
+    # ===================================================================== main tick
+    def update(self, now: float) -> None:
+        if not self.now:                 # first tick: boot screen starts now
+            self.phase_since = now
+        dt = max(0.0, now - self.now) if self.now else 0.0
+        self.now = now
+        if self.flash and now >= self.flash.until:
+            self.flash = None
+
+        for ev in self.bus.drain():
+            self.on_bus_event(ev)
+        for ev in self.hw.drain():
+            self.on_hw_event(ev)
+
+        for i, at in list(self._pending_locks.items()):
+            if now >= at:
+                del self._pending_locks[i]
+                self._lock_slot(i)
+
+        if self.phase == Phase.BOOT:
+            all_up = all(m.online for m in self.bus_modules)
+            age = now - self.phase_since
+            if age >= self.boot_min and (all_up or age >= self.boot_timeout):
+                self._enter_standby()
+        elif self.phase == Phase.INTRO:
+            if now - self.phase_since >= self.intro_duration:
+                self._begin_running()
+        elif self.phase in IN_GAME and not self.paused:
+            self.t += dt
+            self._tick_game()
+
+    def _tick_game(self) -> None:
+        # Instability rises with time
+        tier = sum(1 for x in self.tiers if self.t >= x)
+        if tier > self.tier:
+            self.tier = tier
+            self._say(f"instability_{tier}", "low")
+            self._log(f"{self.ann_name()} instability level {tier}")
+
+        # Timer warnings / zero
+        if self.timer_enabled:
+            rem = self.remaining
+            for mark in (600, 300, 60):
+                if rem <= mark and mark not in self.warned and self.duration > mark:
+                    self.warned.add(mark)
+                    self._say(f"time_{mark}", "high")
+            if rem <= 0 and not self.overtime:
+                self.overtime = True
+                if self.on_zero == "lose":
+                    self._lose("TIME EXPIRED")
+                    return
+                if self.on_zero == "overtime":
+                    self._say("overtime", "high")
+                    self._log("Overtime")
+
+        # Simon: auto trigger / repeat / safety timeout
+        if self.simon == SimonState.ACTIVE:
+            if self.simon_timeout and self.t - self.simon_started >= self.simon_timeout:
+                self._log("Self-destruct sequence timed out (auto-complete)")
+                self._simon_complete(forced=True)
+        elif self.simon_due is not None and self.t >= self.simon_due and self.phase == Phase.RUNNING:
+            # (auto triggers never interrupt the finale; the DO NOT PUSH button still can)
+            if self.simon_runs == 0:
+                self.simon_due = None
+                self._trigger_simon("FULL", reason="timer")
+            elif self.simon_repeat_pending:
+                self.simon_due = None
+                self.simon_repeat_pending = False
+                self._trigger_simon("SHORT", reason="repeat")
+            else:
+                self.simon_due = None
+
+        if self.simon != SimonState.ACTIVE:
+            self._tick_hints()
+            self._tick_herrings()
+
+    def ann_name(self) -> str:
+        return str(self.cfg.get_path("branding.ai_name", "AI"))
+
+    # ======================================================================== hints
+    def _tick_hints(self) -> None:
+        if not self.hints_enabled or self.t - self.last_hint_t < self.hint_cooldown:
+            return
+        best, best_stuck = None, -1.0
+        for m in self.modules.values():
+            if m.state != ModState.ACTIVE or m.hints_given >= len(self.hint_tiers) or m.name == "SIMON":
+                continue
+            stuck = self.t - max(m.activated_at, m.last_progress)
+            if stuck >= self.hint_tiers[m.hints_given] and stuck > best_stuck:
+                best, best_stuck = m, stuck
+        if best:
+            best.hints_given += 1
+            self.last_hint_t = self.t
+            self._say(f"hint_{best.name.lower()}_{best.hints_given}", "normal")
+            log.info("hint %s #%d (stuck %.0fs)", best.name, best.hints_given, best_stuck)
+
+    def _tick_herrings(self) -> None:
+        if not self.red_herrings or self.tier < 1:
+            return
+        if self.next_herring == 0.0:
+            self.next_herring = self.t + self.rng.uniform(*self.rh_gap)
+        elif self.t >= self.next_herring:
+            self.next_herring = self.t + self.rng.uniform(*self.rh_gap)
+            self._say("red_herring", "low")
+
+    # ================================================================ phase changes
+    def _enter_standby(self) -> None:
+        self._set_phase(Phase.STANDBY)
+        self.paused = False
+        for m in self.bus_modules:
+            self._send(m.name, protocol.ARM)
+            self._send(m.name, protocol.DISABLE)
+        self.hw.set_compartment_locked(True)
+        for i in range(self.slot_count):
+            self.hw.set_slot_lock(i, False)
+        self._say("standby", "low")
+
+    def start_game(self) -> bool:
+        if self.phase != Phase.STANDBY:
+            return False
+        self._new_game_state()
+        occupied = self.hw.slots_occupied()
+        if any(occupied):
+            log.warning("starting with cartridges still in slots: %s", occupied)
+        self.slots = [False] * self.slot_count   # ignore leftovers; facilitator was warned
+        for m in self.bus_modules:
+            self._send(m.name, protocol.ARM)
+            self._send(m.name, protocol.DISABLE)
+        self.hw.set_compartment_locked(True)
+        self._set_phase(Phase.INTRO)
+        self.ann.stop_voice()
+        self._say("intro", "critical")
+        return True
+
+    def skip_intro(self) -> None:
+        if self.phase == Phase.INTRO:
+            self.ann.stop_voice()
+            self._begin_running()
+
+    def _begin_running(self) -> None:
+        self._set_phase(Phase.RUNNING)
+        self.t = 0.0
+        self._log("Session started")
+        self._activate("PASSWORD")
+        self._activate("LIGHTBOARD")
+
+    def _activate(self, name: str) -> None:
+        m = self.modules.get(name)
+        if not m or m.state != ModState.LOCKED:
+            return
+        m.state = ModState.ACTIVE
+        m.activated_at = m.last_progress = self.t
+        if not m.local:
+            self._send(name, protocol.ENABLE)
+
+    def _enter_finale(self) -> None:
+        if self.phase != Phase.RUNNING:
+            return
+        self._set_phase(Phase.FINALE)
+        self._log("All cartridges seated - manual override unlocked")
+        self._say("finale", "critical")
+        self.ann.sfx("alarm")
+        self._activate("WIRES")
+        if "WIRES" not in self.modules:
+            log.warning("no WIRES module configured; finale can only be won by facilitator")
+        elif not self.modules["WIRES"].online:
+            log.error("WIRES module offline at finale – facilitator must force win")
+
+    def _end(self, phase: Phase, reason: str, trigger: str) -> None:
+        if self.phase not in IN_GAME:
+            return
+        self.result_reason = reason
+        self._log(f"{'MISSION COMPLETE' if phase == Phase.WIN else 'MISSION FAILED'}: {reason}")
+        self._set_phase(phase)
+        self.paused = False
+        if self.simon == SimonState.ACTIVE:
+            self.simon = SimonState.DONE
+        for m in self.bus_modules:
+            self._send(m.name, protocol.DISABLE)
+        self.ann.stop_voice()
+        self._say(trigger, "critical")
+        self.ann.sfx("win" if phase == Phase.WIN else "explosion")
+
+    def _win(self, reason: str = "Detonation aborted") -> None:
+        self._end(Phase.WIN, reason, "win")
+
+    def _lose(self, reason: str) -> None:
+        self._end(Phase.LOSE, reason, "lose")
+
+    def reset_to_standby(self) -> None:
+        """Facilitator: end whatever is happening and get the box ready for the next team."""
+        self.ann.stop_voice()
+        self._new_game_state()
+        for m in self.bus_modules:
+            self._send(m.name, protocol.RESET)
+        self._enter_standby()
+
+    # ================================================================== strikes etc
+    def _strike(self, source: str, reason: str = "") -> None:
+        self.strikes += 1
+        m = self.modules.get(source)
+        if m:
+            m.strikes += 1
+        if self.strike_penalty:
+            self.penalty += self.strike_penalty
+        self._log(f"Strike ({LABELS.get(source, source)}{': ' + reason if reason else ''})")
+        self.ann.sfx("strike")
+        self._flash("PENALTY  -%ds" % self.strike_penalty if self.strike_penalty else "ERROR", "alert", 2.5)
+        if self.max_strikes and self.strikes >= self.max_strikes:
+            self._lose("Too many errors")
+            return
+        self._say(f"strike_{source.lower()}" if source in ("SIMON", "WIRES") else "strike", "normal")
+
+    def _module_solved(self, name: str, forced: bool = False) -> None:
+        m = self.modules.get(name)
+        if not m or m.state == ModState.SOLVED or self.phase not in IN_GAME:
+            return
+        if name == "WIRES":
+            m.state = ModState.SOLVED
+            m.solved_at = self.t
+            self._win("Manual override complete" + (" (facilitator)" if forced else ""))
+            return
+        m.state = ModState.SOLVED
+        m.solved_at = self.t
+        self._log(f"{m.label} solved" + (" (facilitator)" if forced else ""))
+        self.ann.sfx("solved")
+        self._flash(f"{m.label}: COMPLETE", "ok", 3.0)
+
+        if name == "PASSWORD":
+            self.hw.set_compartment_locked(False)
+            self._say("password_granted", "high")
+            self._activate("CAPTCHA")
+            self._activate("RADIO")
+            if self.simon_due is None:
+                self.simon_due = self.t + self.simon_delay
+        else:
+            self._say(f"solved_{name.lower()}", "high")
+
+        if m.cartridge:
+            if m.eject == "local":
+                self.hw.eject(name)
+            else:
+                self._send(name, protocol.cmd("EJECT"))
+            self._log(f"Cartridge released by {m.label}")
+        if forced and not m.local:
+            self._send(name, protocol.cmd("SOLVE"))
+
+    # ======================================================================= Simon
+    def do_not_push(self) -> None:
+        if self.phase == Phase.STANDBY:
+            self.last_dnp_test = self.now
+            self.ann.sfx("blip")
+            return
+        if self.phase not in IN_GAME or self.paused:
+            return
+        self.dnp_presses += 1
+        if "SIMON" not in self.modules:
+            return
+        if self.simon == SimonState.ACTIVE:
+            self._say("do_not_push_again", "high")
+            return
+        self.penalty += self.simon_forfeit
+        self._log(f"DO NOT PUSH pressed (-{self.simon_forfeit:.0f}s)")
+        if self.simon_runs == 0:
+            self.simon_repeat_pending = True
+            self._trigger_simon("FULL", reason="button")
+        else:
+            self._trigger_simon("SHORT", reason="button")
+
+    def force_simon(self) -> None:
+        """Facilitator: trigger Simon now without forfeit."""
+        if self.phase in IN_GAME and self.simon != SimonState.ACTIVE:
+            self._trigger_simon("FULL" if self.simon_runs == 0 else "SHORT", reason="facilitator")
+
+    def _trigger_simon(self, mode: str, reason: str) -> None:
+        m = self.modules.get("SIMON")
+        if m is None:
+            return
+        self.simon_runs += 1
+        voice = {"button": "simon_button", "timer": "simon_timer", "repeat": "simon_repeat",
+                 "facilitator": "simon_timer"}[reason]
+        if not m.online and self.simon_skip_offline:
+            self._log(f"Self-destruct sequence skipped – SIMON offline ({reason})")
+            self.simon = SimonState.DONE
+            return
+        self.simon = SimonState.ACTIVE
+        self.simon_mode = mode
+        self.simon_started = self.t
+        self.simon_progress = (0, 0)
+        m.state = ModState.ACTIVE
+        m.activated_at = m.last_progress = self.t
+        self._log(f"Self-destruct sequence {mode.lower()} ({reason})")
+        self.ann.stop_voice()
+        self._say(voice, "critical")
+        self.ann.sfx("alarm")
+        self._send("SIMON", protocol.ENABLE)
+        self._send("SIMON", protocol.cmd("START", mode))
+
+    def _simon_complete(self, forced: bool = False) -> None:
+        if self.simon != SimonState.ACTIVE:
+            return
+        self.simon = SimonState.DONE
+        m = self.modules["SIMON"]
+        m.state = ModState.SOLVED
+        m.solved_at = self.t
+        self._send("SIMON", protocol.DISABLE)
+        self._log("Self-destruct sequence aborted" + (" (forced)" if forced else ""))
+        self.ann.sfx("solved")
+        self._flash("SELF-DESTRUCT ABORTED", "ok", 3.0)
+        self._say("simon_solved", "high")
+        # Button-triggered first run: a short repeat comes back later.
+        # (If the password isn't solved yet, simon_due is set when it is.)
+        if self.simon_repeat_pending and self.simon_due is not None:
+            self.simon_due = max(self.simon_due, self.t + 60)
+
+    # =================================================================== slots
+    def _slot_changed(self, i: int, inserted: bool) -> None:
+        if not (0 <= i < self.slot_count):
+            return
+        if self.slot_locked[i] and not inserted:
+            log.warning("slot %d reports removal while locked – check sensor/solenoid", i)
+        self.slots[i] = inserted
+        if self.phase not in IN_GAME:
+            return
+        if inserted and not self.slot_locked[i]:
+            self._pending_locks[i] = self.now + self.lock_delay
+            self.ann.sfx("insert")
+        elif not inserted:
+            self._pending_locks.pop(i, None)
+
+    def _lock_slot(self, i: int) -> None:
+        if not self.slots[i] or self.phase not in IN_GAME:
+            return
+        self.slot_locked[i] = True
+        self.hw.set_slot_lock(i, True)
+        self.ann.sfx("clunk")
+        n = sum(self.slot_locked)
+        self._log(f"Cartridge seated in slot {i + 1} ({n}/{self.slot_count})")
+        self._flash(f"CARTRIDGE {n}/{self.slot_count} SEATED", "ok", 2.5)
+        if n >= self.slot_count:
+            self._enter_finale()
+        else:
+            self._say("cartridge_in", "normal")
+
+    # ======================================================================= inputs
+    def on_bus_event(self, ev: BusEvent) -> None:
+        m = self.modules.get(ev.module)
+        if m is None:
+            return
+        if ev.kind == "connected":
+            m.online = True
+            self._resync(m)
+            if self.phase in IN_GAME:
+                self._log(f"{m.label} link restored")
+        elif ev.kind == "lost":
+            m.online = False
+            if self.phase in IN_GAME:
+                self._log(f"{m.label} link LOST")
+        elif ev.kind == "message" and ev.message is not None:
+            self.on_module_message(m, ev.message)
+
+    def _resync(self, m: Module) -> None:
+        """A board (re)connected: bring it back in line with what the game thinks."""
+        self._send(m.name, protocol.ARM)
+        if self.phase not in IN_GAME:
+            self._send(m.name, protocol.DISABLE)
+            return
+        if m.state == ModState.SOLVED:
+            self._send(m.name, protocol.cmd("SOLVE"))
+        elif m.state == ModState.ACTIVE:
+            self._send(m.name, protocol.ENABLE)
+            if m.name == "SIMON" and self.simon == SimonState.ACTIVE:
+                self._send(m.name, protocol.cmd("START", self.simon_mode))
+        else:
+            self._send(m.name, protocol.DISABLE)
+
+    def on_module_message(self, m: Module, msg: Message) -> None:
+        k = msg.kind
+        if k == "STATE":
+            m.reported = msg.arg(0).upper()
+            return
+        if self.phase not in IN_GAME or self.paused:
+            return
+        if k == "PROG":
+            try:
+                prog = (int(msg.arg(0)), int(msg.arg(1)))
+            except ValueError:
+                return
+            if prog[0] > m.progress[0]:
+                m.last_progress = self.t
+                self.ann.sfx("progress")
+            m.progress = prog
+            if m.name == "SIMON":
+                self.simon_progress = prog
+        elif k == "SOLVED":
+            if m.name == "SIMON":
+                self._simon_complete()
+            elif m.state == ModState.ACTIVE:
+                self._module_solved(m.name)
+            else:
+                log.warning("%s reported SOLVED while %s – ignored", m.name, m.state.value)
+        elif k == "STRIKE":
+            if m.state != ModState.ACTIVE:
+                return
+            if m.name == "WIRES" and self.wrong_cut == "lose":
+                self._lose("Wrong wire severed")
+            else:
+                self._strike(m.name, msg.arg(0))
+        elif k == "EVT":
+            self.ann.sfx(f"evt_{msg.arg(0).lower()}")
+
+    def on_hw_event(self, ev: HwEvent) -> None:
+        if ev.kind == "slot":
+            self._slot_changed(ev.a, bool(ev.b))
+        elif ev.kind == "captcha_key":
+            self.captcha.key_on = bool(ev.a)
+            if self.phase in IN_GAME and self.modules["CAPTCHA"].state == ModState.ACTIVE:
+                self.ann.sfx("key")
+                if self.captcha.key_on:
+                    self._say("captcha_key_on", "normal")
+        elif ev.kind == "captcha_button":
+            self.captcha_press(ev.a)
+
+    def captcha_press(self, button: int) -> None:
+        if self.phase not in IN_GAME or self.paused or self.modules["CAPTCHA"].state != ModState.ACTIVE:
+            return
+        res = self.captcha.press(button)
+        if res is None:
+            return
+        m = self.modules["CAPTCHA"]
+        m.progress = (self.captcha.index, len(self.captcha.questions))
+        if res == "wrong":
+            self.ann.sfx("error")
+            self._flash("IDENTITY MISMATCH", "warn", 1.5)
+            self._say("captcha_wrong", "low")
+        else:
+            m.last_progress = self.t
+            if res == "solved":
+                self._module_solved("CAPTCHA")
+            else:
+                self.ann.sfx("progress")
+                self._flash("VERIFIED", "ok", 1.2)
+                self._say("captcha_correct", "low")
+
+    # Keyboard -> password (the UI decides when the password console has focus)
+    def password_active(self) -> bool:
+        return self.phase == Phase.RUNNING and not self.paused and \
+            self.modules["PASSWORD"].state == ModState.ACTIVE
+
+    def password_text(self, text: str) -> None:
+        if self.password_active() and self.password.type_text(text, self.now):
+            self.ann.sfx("key")
+
+    def password_backspace(self) -> None:
+        if self.password_active() and self.password.backspace(self.now):
+            self.ann.sfx("key")
+
+    def password_submit(self) -> None:
+        if not self.password_active():
+            return
+        res = self.password.submit(self.now)
+        if res is True:
+            self._module_solved("PASSWORD")
+        elif res is False:
+            self.ann.sfx("error")
+            self._flash("ACCESS DENIED", "alert", self.password.lockout)
+            n = self.password.attempts
+            self._say("password_wrong_many" if n >= 5 and n % 3 == 2 else "password_wrong", "low")
+
+    # ================================================================ facilitator
+    def force_solve(self, name: str) -> None:
+        if self.phase not in IN_GAME:
+            return
+        if name == "SIMON":
+            if self.simon == SimonState.ACTIVE:
+                self._simon_complete(forced=True)
+            return
+        m = self.modules.get(name)
+        if not m:
+            return
+        if m.state == ModState.LOCKED:
+            # Make sure earlier stages are done so the flow stays consistent.
+            if name in ("CAPTCHA", "RADIO") and self.modules["PASSWORD"].state != ModState.SOLVED:
+                self.force_solve("PASSWORD")
+            if name == "WIRES":
+                self.force_finale()
+            self._activate(name)
+        if name == "PASSWORD":
+            self.password.force_solve()
+        if name == "CAPTCHA":
+            self.captcha.force_solve()
+        self._module_solved(name, forced=True)
+
+    def force_finale(self) -> None:
+        if self.phase == Phase.RUNNING:
+            self._log("Finale forced by facilitator")
+            self._enter_finale()
+
+    def force_win(self) -> None:
+        self._win("Facilitator override")
+
+    def force_lose(self) -> None:
+        self._lose("Facilitator override")
+
+    def adjust_time(self, seconds: float) -> None:
+        """Positive = give the team more time."""
+        self.penalty -= seconds
+        if self.remaining > 0:
+            self.overtime = False
+        self._log(f"Facilitator {'added' if seconds > 0 else 'removed'} {abs(seconds):.0f}s")
+
+    def toggle_pause(self) -> None:
+        if self.phase in IN_GAME:
+            self.paused = not self.paused
+            self._log("Paused" if self.paused else "Resumed")
+
+    def hint_now(self) -> None:
+        """Facilitator: play the next hint for the most-stuck active module."""
+        if self.phase not in IN_GAME:
+            return
+        saved = self.hint_tiers, self.hint_cooldown
+        self.hint_tiers, self.hint_cooldown = [0.0] * len(saved[0]), 0.0
+        try:
+            self._tick_hints()
+        finally:
+            self.hint_tiers, self.hint_cooldown = saved
+
+    def unlock_all(self) -> None:
+        """Maintenance: release every lock so the box can be reset."""
+        for i in range(self.slot_count):
+            self.hw.set_slot_lock(i, False)
+            self.slot_locked[i] = False
+        self.hw.set_compartment_locked(False)
+        log.info("facilitator: all locks released")
+
+    # ================================================================ persistence
+    def snapshot(self) -> dict:
+        return {
+            "phase": self.phase.value, "t": self.t, "penalty": self.penalty, "strikes": self.strikes,
+            "modules": {n: {"state": m.state.value, "hints": m.hints_given} for n, m in self.modules.items()},
+            "captcha_index": self.captcha.index,
+            "simon": self.simon.value, "simon_runs": self.simon_runs, "simon_due": self.simon_due,
+            "simon_repeat_pending": self.simon_repeat_pending,
+            "slot_locked": self.slot_locked, "warned": sorted(self.warned),
+            "events": [(e.t, e.text) for e in self.events][-60:],
+        }
+
+    def restore(self, snap: dict) -> bool:
+        """Resume a session after a crash/power cut. Only from STANDBY."""
+        if self.phase != Phase.STANDBY or snap.get("phase") not in (Phase.RUNNING.value, Phase.FINALE.value):
+            return False
+        self._new_game_state()
+        self.t = float(snap["t"])
+        self.penalty = float(snap["penalty"])
+        self.strikes = int(snap["strikes"])
+        self.tier = sum(1 for x in self.tiers if self.t >= x)
+        self.warned = set(snap.get("warned", []))
+        self.events = [LogEntry(t, txt) for t, txt in snap.get("events", [])]
+        for n, d in snap["modules"].items():
+            if n in self.modules:
+                m = self.modules[n]
+                m.state = ModState(d["state"])
+                m.hints_given = int(d.get("hints", 0))
+                m.activated_at = m.last_progress = self.t
+        for _ in range(int(snap.get("captcha_index", 0))):
+            if not self.captcha.solved:
+                q = self.captcha.current
+                if q and q.reveal:
+                    self.captcha.revealed.append(q.reveal)
+                self.captcha.index += 1
+        if self.modules["PASSWORD"].state == ModState.SOLVED:
+            self.password.force_solve()
+        self.simon = SimonState(snap.get("simon", "WAITING"))
+        self.simon_runs = int(snap.get("simon_runs", 0))
+        self.simon_repeat_pending = bool(snap.get("simon_repeat_pending", False))
+        self.simon_due = snap.get("simon_due")
+        if self.simon == SimonState.ACTIVE:      # re-run an interrupted sequence 30 s after resume
+            self.simon = SimonState.WAITING
+            if self.simon_runs <= 1:
+                self.simon_runs = 0
+            else:
+                self.simon_repeat_pending = True
+            self.simon_due = self.t + 30
+        self.slot_locked = list(snap.get("slot_locked", self.slot_locked))[: self.slot_count]
+        self.slots = list(self.slot_locked)
+        self._set_phase(Phase(snap["phase"]))
+        self.paused = True                      # facilitator un-pauses when the team is ready
+        for i, locked in enumerate(self.slot_locked):
+            self.hw.set_slot_lock(i, locked)
+        self.hw.set_compartment_locked(self.modules["PASSWORD"].state != ModState.SOLVED)
+        for m in self.bus_modules:
+            self._resync(m)
+        self._log("Session resumed after restart")
+        return True

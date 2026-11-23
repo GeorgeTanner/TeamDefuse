@@ -1,0 +1,20 @@
+# systemd *user* service: starts the game in the graphical session at boot and restarts it
+# if it ever exits/crashes. Install (as the desktop user on the Uno Q):
+#   mkdir -p ~/.config/systemd/user && cp deploy/teamdefuse.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now teamdefuse
+#   sudo loginctl enable-linger $USER          # start without anyone logging in
+[Unit]
+Description=TeamDefuse main controller
+After=graphical-session.target sound.target
+PartOf=graphical-session.target
+
+[Service]
+WorkingDirectory=%h/teamdefuse
+ExecStart=/usr/bin/python3 -m teamdefuse
+Restart=always
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+Environment=SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+
+[Install]
+WantedBy=graphical-session.target

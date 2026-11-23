@@ -1,0 +1,236 @@
+"""Main loop: wires config, module bus, Uno Q I/O, audio, game and UI together.
+
+    python -m teamdefuse                 # hardware build, fullscreen
+    python -m teamdefuse --sim --windowed   # laptop: simulated modules, CTRL+key to play (F1 = help)
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import logging.handlers
+import sys
+import time
+from pathlib import Path
+
+import pygame
+
+from .audio import Audio
+from .config import load_config
+from .facilitator import Facilitator
+from .game import IN_GAME, Game, Phase
+from .persist import Snapshots
+from .ui.crt import CRT
+from .ui.screens import Renderer
+from .ui.theme import Theme
+
+log = logging.getLogger("app")
+
+
+def setup_logging(log_dir: Path, verbose: bool) -> None:
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)-11s %(message)s")
+    sh = logging.StreamHandler()
+    sh.setFormatter(fmt)
+    root.addHandler(sh)
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(log_dir / "teamdefuse.log", maxBytes=2_000_000, backupCount=5)
+        fh.setFormatter(fmt)
+        root.addHandler(fh)
+    except OSError as e:
+        log.warning("file logging disabled: %s", e)
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="teamdefuse")
+    p.add_argument("--sim", action="store_true", help="simulate module boards and Uno Q I/O")
+    p.add_argument("--windowed", action="store_true", help="run in a window instead of fullscreen")
+    p.add_argument("--size", default="1280x720", help="window size for --windowed (default 1280x720)")
+    p.add_argument("--config", action="append", type=Path, default=[], help="extra TOML config file(s)")
+    p.add_argument("--fast", action="store_true", help="short boot/intro for development")
+    p.add_argument("--verbose", "-v", action="store_true")
+    return p.parse_args(argv)
+
+
+def make_io(cfg, sim: bool):
+    slots = int(cfg.get_path("slots.count", 3))
+    if sim:
+        from .sim import SimBus, SimHardware
+
+        return SimBus(cfg), SimHardware(slots)
+    from .bus import SerialBus
+    from .hardware import BridgeHardware, NullHardware
+
+    bus = SerialBus(cfg)
+    try:
+        hw = BridgeHardware(slots)
+    except Exception as e:  # noqa: BLE001
+        log.error("Uno Q Bridge unavailable (%s) – slots/CAPTCHA/latch DISABLED", e)
+        hw = NullHardware(slots)
+    return bus, hw
+
+
+class App:
+    def __init__(self, args) -> None:
+        overrides = {"boot": {"min_duration": 2, "module_timeout": 6}, "intro": {"duration": 4}} if args.fast else None
+        self.cfg = cfg = load_config(args.config, overrides)
+        setup_logging(cfg.expand("persist.log_dir"), args.verbose)
+        self.sim = args.sim
+        if args.windowed:
+            cfg["display"]["fullscreen"] = False
+
+        pygame.init()
+        pygame.display.set_caption("TeamDefuse")
+        if cfg.get_path("display.fullscreen", True):
+            size = (int(cfg.get_path("display.width", 0)), int(cfg.get_path("display.height", 0)))
+            self.screen = pygame.display.set_mode(size, pygame.FULLSCREEN)
+            pygame.mouse.set_visible(False)
+        else:
+            w, h = (int(x) for x in args.size.lower().split("x"))
+            self.screen = pygame.display.set_mode((w, h))
+        logical = (int(cfg.get_path("display.logical_width", 960)), int(cfg.get_path("display.logical_height", 540)))
+        self.logical = pygame.Surface(logical).convert()
+        self.theme = Theme(str(cfg.get_path("branding.theme", "green")))
+        self.renderer = Renderer(cfg, self.theme)
+        self.crt = CRT(logical, self.screen.get_size(), cfg)
+        self.fps = int(cfg.get_path("display.fps", 30))
+
+        self.bus, self.hw = make_io(cfg, args.sim)
+        self.audio = Audio(cfg)
+        self.game = Game(cfg, self.bus, self.hw, self.audio)
+        self.snaps = Snapshots(cfg.expand("persist.snapshot_file"), float(cfg.get_path("persist.resume_window", 1800)))
+        self.fac = Facilitator(self.game, cfg, self.quit, self.resume, lambda: self.snaps.load() is not None, self.audio)
+        self.dnp_keys = set()
+        for name in cfg.get_path("keys.do_not_push", ["f13"]):
+            try:
+                self.dnp_keys.add(pygame.key.key_code(name))
+            except ValueError:
+                log.error("unknown key name in keys.do_not_push: %r", name)
+        self.running = True
+        self.show_sim_help = False
+        self._next_snap = 0.0
+
+    # ------------------------------------------------------------------- actions
+    def quit(self) -> None:
+        self.running = False
+
+    def resume(self) -> bool:
+        snap = self.snaps.load()
+        return bool(snap) and self.game.restore(snap)
+
+    # ---------------------------------------------------------------------- input
+    def handle_event(self, ev) -> None:
+        g = self.game
+        if ev.type == pygame.QUIT:
+            if not self.cfg.get_path("display.fullscreen", True):
+                self.running = False
+            return
+        if ev.type == pygame.TEXTINPUT:
+            mods = pygame.key.get_mods()
+            if not self.fac.open and not (mods & (pygame.KMOD_CTRL | pygame.KMOD_ALT)):
+                g.password_text(ev.text)
+            return
+        if ev.type != pygame.KEYDOWN:
+            return
+        mods = ev.mod
+        ctrl, shift = mods & pygame.KMOD_CTRL, mods & pygame.KMOD_SHIFT
+        if ctrl and shift and ev.key == pygame.K_m:
+            self.fac.toggle()
+            return
+        if ev.key in self.dnp_keys:
+            g.do_not_push()
+            return
+        if self.fac.open:
+            self.fac.handle_key(ev)
+            return
+        if ctrl and shift and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if g.phase == Phase.STANDBY:
+                g.start_game()
+            else:
+                g.skip_intro()
+            return
+        if self.sim:
+            if ev.key == pygame.K_F1:
+                self.show_sim_help = not self.show_sim_help
+                return
+            if ctrl:
+                from .sim import SIM_KEYS
+
+                entry = SIM_KEYS.get(pygame.key.name(ev.key))
+                if entry:
+                    entry[1](self.bus, self.hw, g)
+                return
+        if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            g.password_submit()
+        elif ev.key == pygame.K_BACKSPACE:
+            g.password_backspace()
+
+    # ----------------------------------------------------------------------- loop
+    def step(self, now: float) -> None:
+        for ev in pygame.event.get():
+            self.handle_event(ev)
+        self.bus.poll(now)
+        self.hw.poll(now)
+        self.game.update(now)
+        self.audio.update(now)
+
+        g = self.game
+        if g.phase in IN_GAME and now >= self._next_snap:
+            self._next_snap = now + 5
+            self.snaps.save(g.snapshot())
+        elif g.phase in (Phase.WIN, Phase.LOSE):
+            self.snaps.clear()
+
+        glitch = self.renderer.draw(self.logical, g, self.audio, now, self.crt)
+        if self.fac.open:
+            self.fac.draw(self.logical, self.renderer, now)
+            glitch = 0.0                    # keep the console readable
+        if self.sim and self.show_sim_help:
+            self.draw_sim_help()
+        self.crt.present(self.logical, self.screen, glitch, now)
+        pygame.display.flip()
+
+    def draw_sim_help(self) -> None:
+        from .sim import SIM_KEYS
+
+        r, th = self.renderer, self.theme
+        rect = pygame.Rect(10, 36, 330, 26 + 18 * (len(SIM_KEYS) + 3))
+        shade = pygame.Surface(rect.size, pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 230))
+        self.logical.blit(shade, rect)
+        r.box(self.logical, rect, th.warn, title="SIMULATOR (HOLD L-CTRL)", fill=False)
+        y = rect.top + 14
+        for k, (desc, _) in SIM_KEYS.items():
+            r.t(self.logical, f"CTRL+{k.upper():<2} {desc}", (rect.left + 12, y), 18, th.fg, glow=False)
+            y += 18
+        for line in ("CTRL+SHIFT+M  FACILITATOR CONSOLE", "CTRL+SHIFT+ENTER  START / SKIP INTRO", "F1  HIDE THIS"):
+            r.t(self.logical, line, (rect.left + 12, y), 18, th.warn, glow=False)
+            y += 18
+
+    def run(self) -> int:
+        clock = pygame.time.Clock()
+        self.bus.start()
+        self.hw.start()
+        self.audio.start_ambience()
+        self.audio.sfx("boot")
+        errors = 0
+        while self.running:
+            try:
+                self.step(time.monotonic())
+                errors = 0
+            except Exception:  # noqa: BLE001 – keep the show running; systemd restarts us if this persists
+                errors += 1
+                log.exception("frame error (%d in a row)", errors)
+                if errors > 100:
+                    raise
+            clock.tick(self.fps)
+        self.bus.stop()
+        self.hw.stop()
+        pygame.quit()
+        return 0
+
+
+def main(argv=None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    return App(args).run()

@@ -1,0 +1,153 @@
+# TeamDefuse – main controller configuration
+# Copy to config/local.toml and edit there; local.toml overrides this file key by key.
+# Times are in seconds.
+
+[branding]
+corp       = "ORREY-VANCE INDUSTRIAL"
+ai_name    = "CUSTODIAN"
+unit_name  = "CONTAINMENT UNIT V-730"
+theme      = "green"            # "green" or "amber" phosphor
+
+[display]
+fullscreen     = true
+width          = 0              # 0 = use the monitor's native size
+height         = 0
+logical_width  = 960            # everything is drawn at this size, then scaled up (chunky pixels)
+logical_height = 540
+fps            = 30
+scanlines      = true
+vignette       = true
+flicker        = true
+glitch         = true           # glitch amount rises as the AI becomes unstable
+
+[audio]
+enabled       = true
+voice_volume  = 1.0
+sfx_volume    = 0.7
+ambience      = true
+ambience_volume = 0.25
+subtitles     = true            # AI lines are always typed out on screen too
+
+[timer]
+enabled    = true
+visible    = true
+duration   = 2700               # 45 min
+on_zero    = "lose"             # "lose" | "overtime" (keep playing, AI mocks) | "nothing"
+
+[intro]
+duration = 16                   # seconds of briefing before the clock starts (facilitator can skip)
+
+[strikes]
+penalty_seconds = 30            # time removed per strike (0 = none)
+max             = 0             # strikes before losing (0 = unlimited)
+
+[ai]
+# Elapsed-game seconds at which the AI moves to instability tier 1 and 2.
+instability_tiers  = [900, 1800]
+red_herrings       = true
+red_herring_min_gap = 150
+red_herring_max_gap = 300
+
+[hints]
+enabled  = true
+tiers    = [90, 180, 300]       # seconds without progress on a module before hint 1/2/3
+cooldown = 60                   # minimum gap between any two hints
+
+[password]
+difficulty = "normal"           # pick a profile below
+attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typing
+max_length = 24
+
+[password.profiles.easy]
+answer        = "KESTREL"
+prompt        = "ENTER OVERRIDE PHRASE"
+show_length   = true            # show one underscore per character
+letter_feedback = true          # wrong guesses show which letters are in the right place
+
+[password.profiles.normal]
+answer        = "KESTREL"
+prompt        = "ENTER OVERRIDE PHRASE"
+show_length   = true
+letter_feedback = false
+
+[password.profiles.hard]
+answer        = "KESTREL"
+prompt        = "AUTHENTICATE"
+show_length   = false
+letter_feedback = false
+
+[captcha]
+# Part 1: company-personalised questions answered with coloured buttons.
+# Wrong answers never fail; each correct answer reveals one piece of the target pattern.
+buttons = ["RED", "GREEN", "BLUE", "YELLOW"]
+
+[[captcha.questions]]
+text    = "WHICH DEPARTMENT ORDERS THE MOST COFFEE?"
+options = ["FINANCE", "SALES", "IT", "HR"]
+answer  = "SALES"
+reveal  = "ROW 1: UP DOWN UP"
+
+[[captcha.questions]]
+text    = "WHAT YEAR WAS THE COMPANY FOUNDED?"
+options = ["1998", "2004", "2011", "2016"]
+answer  = "2011"
+reveal  = "ROW 2: DOWN DOWN UP"
+
+[[captcha.questions]]
+text    = "WHO HAS THE LONGEST COMMUTE?"
+options = ["ALEX", "SAM", "PRIYA", "JORDAN"]
+answer  = "PRIYA"
+reveal  = "ROW 3: UP UP DOWN"
+
+[simon]
+auto_trigger_after = 240        # seconds after the password is solved
+forfeit_seconds    = 60         # time removed when DO NOT PUSH is pressed
+timeout            = 300        # safety: auto-complete if Simon has not finished (0 = never)
+skip_if_offline    = true       # never stall the game on a dead Simon board
+
+[slots]
+count = 3
+lock_delay = 0.4                # seconds after insertion before the solenoid locks
+
+[finale]
+wrong_cut = "strike"            # "strike" or "lose"
+
+[keys]
+# pygame key names. The 8BitDo Super Buttons are programmed to send one of these.
+do_not_push = ["f13"]
+
+[facilitator]
+pin = ""                        # optional PIN to open the facilitator console ("" = none)
+
+# Module boards on the USB hub. Map by announced ID, never by port path.
+[modules.LIGHTBOARD]
+enabled = true
+cartridge = true
+eject = "module"                # "module": send CMD:EJECT; "local": Uno Q MCU fires the ejector
+[modules.RADIO]
+enabled = true
+cartridge = true
+eject = "module"
+[modules.SIMON]
+enabled = true
+cartridge = false
+[modules.WIRES]
+enabled = true
+cartridge = false
+
+[serial]
+baud              = 115200
+port_globs        = ["/dev/ttyACM*", "/dev/ttyUSB*"]
+scan_interval     = 2.0
+handshake_timeout = 3.0
+heartbeat_timeout = 4.0         # seconds without any line before a module is marked offline
+heartbeat_interval = 1.0        # how often the Q sends HB to every module
+
+[boot]
+min_duration   = 7              # boot animation length
+module_timeout = 20             # stop waiting for modules after this
+
+[persist]
+snapshot_file = "~/.local/state/teamdefuse/snapshot.json"
+log_dir       = "~/.local/state/teamdefuse/logs"
+resume_window = 1800            # a snapshot older than this is not offered for resume

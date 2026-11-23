@@ -1,0 +1,356 @@
+"""Game state machine tests: fake clock, simulated boards, recorded announcer. No pygame."""
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from teamdefuse import protocol
+from teamdefuse.config import load_config
+from teamdefuse.game import Game, ModState, Phase, SimonState
+from teamdefuse.sim import SimBus, SimHardware
+
+
+class FakeAnnouncer:
+    def __init__(self):
+        self.said: list[str] = []
+        self.sfx_played: list[str] = []
+
+    def say(self, trigger, priority="normal", tier=0):
+        self.said.append(trigger)
+        return True
+
+    def sfx(self, name):
+        self.sfx_played.append(name)
+
+    def stop_voice(self):
+        pass
+
+
+class Rig:
+    def __init__(self, **over):
+        base = {"boot": {"min_duration": 1, "module_timeout": 3}, "intro": {"duration": 2},
+                "ai": {"red_herrings": False}}
+        for k, v in over.items():
+            base.setdefault(k, {}).update(v)
+        self.cfg = load_config(overrides=base)
+        self.bus = SimBus(self.cfg, instant=True)
+        self.hw = SimHardware(int(self.cfg.get_path("slots.count")))
+        self.ann = FakeAnnouncer()
+        self.game = Game(self.cfg, self.bus, self.hw, self.ann, rng=random.Random(1))
+        self.now = 100.0
+
+    def tick(self, seconds=0.0, step=0.1):
+        end = self.now + seconds
+        while True:
+            self.bus.poll(self.now)
+            self.game.update(self.now)
+            if self.now >= end:
+                break
+            self.now = min(end, self.now + step)
+
+    def to_running(self):
+        self.tick(1.5)
+        assert self.game.phase == Phase.STANDBY
+        assert self.game.start_game()
+        self.tick(2.5)
+        assert self.game.phase == Phase.RUNNING
+        return self.game
+
+    def solve_password(self):
+        self.game.password_text(self.game.password.answer)
+        self.game.password_submit()
+        self.tick(0.1)
+
+
+@pytest.fixture
+def rig():
+    return Rig()
+
+
+def test_boot_waits_for_modules_then_standby(rig):
+    rig.tick(0.5)
+    assert rig.game.phase == Phase.BOOT
+    rig.tick(1.0)
+    assert rig.game.phase == Phase.STANDBY
+    assert all(m.online for m in rig.game.bus_modules)
+    assert "ARM" in rig.bus.mods["SIMON"].sent
+
+
+def test_boot_timeout_with_missing_module():
+    r = Rig()
+    r.bus.mods["RADIO"].forced_offline = True
+    r.tick(2.0)
+    assert r.game.phase == Phase.BOOT
+    r.tick(1.5)
+    assert r.game.phase == Phase.STANDBY         # never stalls on a dead board
+
+
+def test_start_activates_password_and_lightboard(rig):
+    g = rig.to_running()
+    assert g.modules["PASSWORD"].state == ModState.ACTIVE
+    assert g.modules["LIGHTBOARD"].state == ModState.ACTIVE
+    assert g.modules["RADIO"].state == ModState.LOCKED
+    assert rig.bus.mods["LIGHTBOARD"].enabled
+    assert not rig.bus.mods["RADIO"].enabled
+    assert rig.hw.compartment_locked
+
+
+def test_password_wrong_then_right(rig):
+    g = rig.to_running()
+    g.password_text("WRONG")
+    g.password_submit()
+    assert "password_wrong" in rig.ann.said
+    g.password_text("X")                         # locked out during "ACCESS DENIED"
+    assert g.password.buffer == ""
+    rig.tick(2)
+    rig.solve_password()
+    assert g.modules["PASSWORD"].state == ModState.SOLVED
+    assert not rig.hw.compartment_locked
+    assert g.modules["RADIO"].state == ModState.ACTIVE and rig.bus.mods["RADIO"].enabled
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE
+    assert g.simon_due == pytest.approx(g.t + g.simon_delay, abs=0.2)
+
+
+def test_password_is_case_and_space_insensitive(rig):
+    g = rig.to_running()
+    g.password_text(" ".join(g.password.answer.lower()))
+    g.password_submit()
+    assert g.password.solved
+
+
+def test_cartridge_modules_eject_on_solve(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.bus.inject("LIGHTBOARD", "SOLVED")
+    rig.tick(0.1)
+    assert g.modules["LIGHTBOARD"].state == ModState.SOLVED
+    assert "CMD:EJECT" in rig.bus.mods["LIGHTBOARD"].sent
+    g.force_solve("CAPTCHA")
+    assert rig.hw.ejected == ["CAPTCHA"]
+
+
+def test_slots_lock_and_finale_then_win(rig):
+    g = rig.to_running()
+    for _ in range(3):
+        rig.hw.insert_next()
+        rig.tick(0.6)
+    assert rig.hw.locks == [True, True, True]
+    assert g.phase == Phase.FINALE
+    assert rig.bus.mods["WIRES"].enabled
+    rig.bus.inject("WIRES", "STRIKE:BAD")
+    rig.tick(0.1)
+    assert g.strikes == 1 and g.phase == Phase.FINALE
+    rig.bus.inject("WIRES", "SOLVED")
+    rig.tick(0.1)
+    assert g.phase == Phase.WIN
+    assert not rig.bus.mods["WIRES"].enabled
+
+
+def test_wrong_cut_can_be_fatal():
+    r = Rig(finale={"wrong_cut": "lose"})
+    g = r.to_running()
+    g.force_finale()
+    r.bus.inject("WIRES", "STRIKE")
+    r.tick(0.1)
+    assert g.phase == Phase.LOSE
+
+
+def test_simon_timer_trigger_no_forfeit(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.tick(g.simon_delay + 0.5)
+    assert g.simon == SimonState.ACTIVE and g.simon_mode == "FULL"
+    assert "simon_timer" in rig.ann.said
+    assert g.penalty == 0
+    assert "CMD:START:FULL" in rig.bus.mods["SIMON"].sent
+    rig.bus.inject("SIMON", "SOLVED")
+    rig.tick(0.1)
+    assert g.simon == SimonState.DONE
+    assert not g.simon_repeat_pending
+
+
+def test_do_not_push_forfeit_and_short_repeat(rig):
+    g = rig.to_running()
+    g.do_not_push()                               # before password: still triggers
+    assert g.simon == SimonState.ACTIVE and g.simon_mode == "FULL"
+    assert g.penalty == g.simon_forfeit
+    assert "simon_button" in rig.ann.said
+    g.do_not_push()                               # while active: mocked, no extra forfeit
+    assert g.penalty == g.simon_forfeit
+    rig.bus.inject("SIMON", "SOLVED")
+    rig.tick(0.1)
+    assert g.simon_repeat_pending
+    rig.solve_password()                          # schedules the repeat
+    rig.tick(g.simon_delay + 0.5)
+    assert g.simon == SimonState.ACTIVE and g.simon_mode == "SHORT"
+    assert "simon_repeat" in rig.ann.said
+    rig.bus.inject("SIMON", "SOLVED")
+    rig.tick(0.1)
+    g.do_not_push()                               # after both runs: another short run
+    assert g.simon_mode == "SHORT" and g.penalty == 2 * g.simon_forfeit
+
+
+def test_simon_skipped_when_board_offline(rig):
+    g = rig.to_running()
+    rig.bus.toggle_online("SIMON")
+    rig.tick(0.1)
+    g.do_not_push()
+    assert g.simon == SimonState.DONE              # game does not stall
+
+
+def test_simon_safety_timeout():
+    r = Rig(simon={"timeout": 10})
+    g = r.to_running()
+    g.force_simon()
+    r.tick(10.5)
+    assert g.simon == SimonState.DONE
+
+
+def test_do_not_push_ignored_after_game_over(rig):
+    g = rig.to_running()
+    g.force_win()
+    g.do_not_push()
+    assert g.simon == SimonState.WAITING
+
+
+def test_timer_zero_loses():
+    r = Rig(timer={"duration": 20})
+    g = r.to_running()
+    r.tick(21)
+    assert g.phase == Phase.LOSE
+
+
+def test_timer_zero_overtime_keeps_playing():
+    r = Rig(timer={"duration": 20, "on_zero": "overtime"})
+    g = r.to_running()
+    r.tick(21)
+    assert g.phase == Phase.RUNNING and g.overtime
+    assert "overtime" in r.ann.said
+
+
+def test_time_warnings_and_pause():
+    r = Rig(timer={"duration": 700})
+    g = r.to_running()
+    r.tick(101)
+    assert "time_600" in r.ann.said
+    g.toggle_pause()
+    t = g.t
+    r.tick(30)
+    assert g.t == t
+    g.toggle_pause()
+
+
+def test_hints_escalate_per_module():
+    r = Rig(hints={"tiers": [10, 20, 30], "cooldown": 1})
+    g = r.to_running()
+    r.tick(10.5)
+    hints = [s for s in r.ann.said if s.startswith("hint_")]
+    assert hints and hints[0].endswith("_1")
+    r.tick(25)
+    hints = [s for s in r.ann.said if s.startswith("hint_")]
+    assert any(h.endswith("_3") for h in hints)
+
+
+def test_progress_resets_hint_clock():
+    r = Rig(hints={"tiers": [10, 20, 30], "cooldown": 1})
+    g = r.to_running()
+    r.solve_password()
+    for i in range(1, 4):
+        r.tick(6)
+        r.bus.inject("RADIO", f"PROG:{i}:9")
+    assert not any(s.startswith("hint_radio") for s in r.ann.said)
+
+
+def test_module_reconnect_resyncs_state(rig):
+    g = rig.to_running()
+    rig.bus.toggle_online("LIGHTBOARD")
+    rig.tick(0.1)
+    assert not g.modules["LIGHTBOARD"].online
+    rig.bus.mods["LIGHTBOARD"].sent.clear()
+    rig.bus.toggle_online("LIGHTBOARD")
+    rig.tick(0.1)
+    assert rig.bus.mods["LIGHTBOARD"].sent[:2] == ["ARM", "ENABLE"]
+
+
+def test_solved_from_locked_module_ignored(rig):
+    g = rig.to_running()
+    rig.bus.inject("RADIO", "SOLVED")             # radio not reachable yet
+    rig.tick(0.1)
+    assert g.modules["RADIO"].state == ModState.LOCKED
+
+
+def test_captcha_flow(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.button(0)
+    rig.tick(0.1)
+    assert g.captcha.index == 0                    # key not turned: ignored
+    rig.hw.toggle_key()
+    for q in list(g.captcha.questions):
+        wrong = next(i for i, o in enumerate(q.options) if o != q.answer)
+        right = q.options.index(q.answer)
+        rig.hw.button(wrong)
+        rig.tick(0.1)
+        rig.hw.button(right)
+        rig.tick(0.1)
+    assert g.modules["CAPTCHA"].state == ModState.SOLVED
+    assert len(g.captcha.revealed) == len(g.captcha.questions)
+
+
+def test_strike_limit_loses():
+    r = Rig(strikes={"max": 2})
+    g = r.to_running()
+    r.bus.inject("LIGHTBOARD", "STRIKE")
+    r.bus.inject("LIGHTBOARD", "STRIKE")
+    r.tick(0.1)
+    assert g.phase == Phase.LOSE
+
+
+def test_facilitator_force_solve_keeps_flow_consistent(rig):
+    g = rig.to_running()
+    g.force_solve("RADIO")                         # password auto-solved first
+    assert g.modules["PASSWORD"].state == ModState.SOLVED
+    assert g.modules["RADIO"].state == ModState.SOLVED
+    assert "CMD:SOLVE" in rig.bus.mods["RADIO"].sent
+    g.force_solve("WIRES")
+    assert g.phase == Phase.WIN
+
+
+def test_reset_to_standby_releases_locks(rig):
+    g = rig.to_running()
+    rig.hw.insert_next()
+    rig.tick(1)
+    g.force_lose()
+    g.reset_to_standby()
+    assert g.phase == Phase.STANDBY
+    assert rig.hw.locks == [False, False, False]
+    assert g.t == 0 and g.penalty == 0
+
+
+def test_snapshot_restore_round_trip(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.bus.inject("LIGHTBOARD", "SOLVED")
+    rig.hw.insert_next()
+    rig.tick(30)
+    snap = g.snapshot()
+
+    r2 = Rig()
+    r2.tick(1.5)
+    assert r2.game.restore(snap)
+    g2 = r2.game
+    assert g2.phase == Phase.RUNNING and g2.paused
+    assert g2.modules["LIGHTBOARD"].state == ModState.SOLVED
+    assert g2.modules["PASSWORD"].state == ModState.SOLVED
+    assert r2.hw.locks[0] and not r2.hw.compartment_locked
+    assert g2.t == pytest.approx(g.t)
+
+
+def test_protocol_parse():
+    m = protocol.parse(b"PROG:3:7\r\n")
+    assert m.kind == "PROG" and m.args == ("3", "7")
+    assert protocol.parse(b"\xff\xfe garbage") is None
+    assert protocol.parse("") is None
+    assert protocol.cmd("start", "FULL").encode() == b"CMD:START:FULL\n"
+    assert str(protocol.parse("id:simon:1.2")) == "ID:simon:1.2"

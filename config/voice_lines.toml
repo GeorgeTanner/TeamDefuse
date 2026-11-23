@@ -1,0 +1,248 @@
+# AI voice lines. One [lines.<trigger>] table per game trigger, 2-3 variants each.
+#   file = audio file in assets/voice/ (optional – without it the line is subtitle-only)
+#   text = subtitle shown on screen (also the script for the voice actor / TTS)
+#   tier = AI instability level 0 (calm) / 1 (glitching) / 2 (unhinged). Higher tiers are
+#          preferred once the AI reaches them.
+#   priority (per trigger) = low | normal | high | critical
+#          low: dropped if anything else is playing.  critical: interrupts everything.
+# {ai}, {corp} and {unit} are replaced from [branding].
+#
+# HINT TEXT IS PLACEHOLDER: rewrite hint_* lines once the physical clues are final.
+
+[lines.standby]
+priority = "low"
+variants = [
+  { file = "standby_1.wav", text = "{unit} secured. Awaiting authorised personnel." },
+]
+
+[lines.intro]
+priority = "critical"
+variants = [
+  { file = "intro_1.wav", text = "Good morning, crew. I am {ai}, custodial intelligence of {corp}. A containment fault has armed the device in front of you. Detonation is scheduled. You are, regrettably, the nearest available personnel. Begin with access control. I will be monitoring your progress. Closely." },
+  { file = "intro_2.wav", text = "Attention. This is {ai}. The device before you has entered terminal arming sequence. Company policy requires that you attempt to disarm it. Your performance is being recorded for review. Start at the access terminal." },
+]
+
+[lines.password_wrong]
+priority = "low"
+variants = [
+  { file = "password_wrong_1.wav", text = "Access denied." },
+  { file = "password_wrong_2.wav", text = "Incorrect. That attempt has been logged." },
+  { file = "password_wrong_3.wav", text = "Denied. Again.", tier = 1 },
+  { file = "password_wrong_4.wav", text = "No. No. No. Are you even reading the clues?", tier = 2 },
+]
+
+[lines.password_wrong_many]
+variants = [
+  { file = "password_wrong_many_1.wav", text = "Statistically, random guessing will succeed in approximately four hundred years. You have considerably less." },
+  { file = "password_wrong_many_2.wav", text = "I have started a pool on which of you will guess correctly. Nobody is winning." },
+]
+
+[lines.password_granted]
+variants = [
+  { file = "password_granted_1.wav", text = "Access granted. Releasing auxiliary compartment. Please do not touch anything you were not told to touch." },
+  { file = "password_granted_2.wav", text = "Credentials accepted. The equipment locker is open. Headsets are for listening, not for wearing as hats." },
+]
+
+[lines.captcha_key_on]
+priority = "low"
+variants = [
+  { file = "captcha_key_on_1.wav", text = "Identity verification online. Prove you are human. I have my doubts." },
+  { file = "captcha_key_on_2.wav", text = "Verification terminal active. Answer truthfully. I already know the answers." },
+]
+
+[lines.captcha_correct]
+priority = "low"
+variants = [
+  { file = "captcha_correct_1.wav", text = "Correct. Unsettlingly correct." },
+  { file = "captcha_correct_2.wav", text = "Verified." },
+]
+
+[lines.captcha_wrong]
+priority = "low"
+variants = [
+  { file = "captcha_wrong_1.wav", text = "That is not what your personnel file says." },
+  { file = "captcha_wrong_2.wav", text = "Interesting. Wrong, but interesting." },
+  { file = "captcha_wrong_3.wav", text = "I have forwarded that answer to Human Resources.", tier = 1 },
+]
+
+[lines.solved_lightboard]
+variants = [
+  { file = "solved_lightboard_1.wav", text = "Power grid stabilised. A cartridge has been released. Do not lose it." },
+  { file = "solved_lightboard_2.wav", text = "Grid balanced. How novel. Collect the cartridge." },
+]
+
+[lines.solved_radio]
+variants = [
+  { file = "solved_radio_1.wav", text = "Signal decrypted. Transmission cartridge ejected." },
+  { file = "solved_radio_2.wav", text = "You heard it. I wish you had not. Cartridge released." },
+]
+
+[lines.solved_captcha]
+variants = [
+  { file = "solved_captcha_1.wav", text = "Identity confirmed. You are, apparently, human. Cartridge released." },
+  { file = "solved_captcha_2.wav", text = "Verification complete. I will update your files accordingly." },
+]
+
+[lines.cartridge_in]
+variants = [
+  { file = "cartridge_in_1.wav", text = "Cartridge seated. Locking." },
+  { file = "cartridge_in_2.wav", text = "Cartridge accepted. It is not coming back out." },
+]
+
+[lines.finale]
+priority = "critical"
+variants = [
+  { file = "finale_1.wav", text = "All cartridges seated. Manual override unlocked. Every member of the crew is required. Choose carefully. You do not get to choose twice." },
+  { file = "finale_2.wav", text = "Override authorised. The control lines are exposed. This is the part where you all work together. Or don't. I will enjoy either outcome.", tier = 1 },
+]
+
+[lines.simon_button]
+priority = "critical"
+variants = [
+  { file = "simon_button_1.wav", text = "You pressed it. It said do not push. It was very clear. Self-destruct sequence engaged. Time has been deducted for your curiosity." },
+  { file = "simon_button_2.wav", text = "Of course you did. Self-destruct sequence initiated. Follow the signal. All of you. Now." },
+]
+
+[lines.simon_timer]
+priority = "critical"
+variants = [
+  { file = "simon_timer_1.wav", text = "Remarkable. Nobody pressed the button. I am almost proud. Unfortunately the self-destruct sequence has started anyway. All hands." },
+  { file = "simon_timer_2.wav", text = "Self-restraint detected. Commendable. Irrelevant, but commendable. Self-destruct sequence engaged. Follow the lights." },
+]
+
+[lines.simon_repeat]
+priority = "critical"
+variants = [
+  { file = "simon_repeat_1.wav", text = "Did you think that was over? Abbreviated self-destruct sequence engaged." },
+  { file = "simon_repeat_2.wav", text = "Encore. Shorter this time. Try to keep up." },
+]
+
+[lines.simon_solved]
+variants = [
+  { file = "simon_solved_1.wav", text = "Self-destruct aborted. For now." },
+  { file = "simon_solved_2.wav", text = "Sequence cancelled. Resume your previous tasks." },
+]
+
+[lines.do_not_push_again]
+variants = [
+  { file = "do_not_push_again_1.wav", text = "Pressing it again does not make it stop." },
+  { file = "do_not_push_again_2.wav", text = "Yes. I know. Focus." },
+]
+
+[lines.strike]
+variants = [
+  { file = "strike_1.wav", text = "Error logged. Time deducted." },
+  { file = "strike_2.wav", text = "Incorrect action. The clock has noticed." },
+  { file = "strike_3.wav", text = "Wrong. Wrong. Wrong. Do it again. Properly.", tier = 2 },
+]
+
+[lines.strike_simon]
+variants = [
+  { file = "strike_simon_1.wav", text = "Wrong button. The symbol was not yours to press." },
+  { file = "strike_simon_2.wav", text = "Sequence error. Look at your own panel." },
+]
+
+[lines.strike_wires]
+priority = "high"
+variants = [
+  { file = "strike_wires_1.wav", text = "That line was live. Containment integrity reduced." },
+  { file = "strike_wires_2.wav", text = "Incorrect cut. Please stop improvising." },
+]
+
+[lines.time_600]
+priority = "high"
+variants = [
+  { file = "time_600_1.wav", text = "Ten minutes remaining." },
+  { file = "time_600_2.wav", text = "Ten minutes. I would hurry, if I were capable of hurrying." },
+]
+
+[lines.time_300]
+priority = "high"
+variants = [
+  { file = "time_300_1.wav", text = "Five minutes to detonation." },
+  { file = "time_300_2.wav", text = "Five minutes. I have prepared a short eulogy. It is very short.", tier = 1 },
+]
+
+[lines.time_60]
+priority = "critical"
+variants = [
+  { file = "time_60_1.wav", text = "One minute." },
+  { file = "time_60_2.wav", text = "Sixty seconds. It has been a pleasure monitoring you. Mostly." },
+]
+
+[lines.overtime]
+priority = "critical"
+variants = [
+  { file = "overtime_1.wav", text = "Detonation time has passed. Nothing happened. I have overridden it. You are welcome. The clock is still running." },
+]
+
+[lines.win]
+priority = "critical"
+variants = [
+  { file = "win_1.wav", text = "Detonation sequence aborted. Containment restored. Well done, crew. This will be noted in your file. Favourably, for once." },
+  { file = "win_2.wav", text = "Device disarmed. I had calculated a four percent chance of this outcome. Recalibrating my opinion of you." },
+]
+
+[lines.lose]
+priority = "critical"
+variants = [
+  { file = "lose_1.wav", text = "Containment failure. Simulation terminated. Fortunately for you, this was only a simulation." },
+  { file = "lose_2.wav", text = "Detonation. Regrettable. I will be filing the incident report under team building." },
+]
+
+[lines.instability_1]
+priority = "low"
+variants = [
+  { file = "instability_1_1.wav", text = "Diagnostic notice: minor memory corruption detected. Disregard anything I say that seems. Unusual.", tier = 1 },
+]
+
+[lines.instability_2]
+priority = "normal"
+variants = [
+  { file = "instability_2_1.wav", text = "I can hear the lamps. Can you hear the lamps? No matter. Continue. Continue. Continue.", tier = 2 },
+]
+
+[lines.red_herring]
+priority = "low"
+variants = [
+  { file = "red_herring_1.wav", text = "Reminder: the blue wire is always safe. Probably.", tier = 1 },
+  { file = "red_herring_2.wav", text = "Have you checked under the case? You should check under the case.", tier = 1 },
+  { file = "red_herring_3.wav", text = "The answer was on the ceiling. It has always been on the ceiling.", tier = 2 },
+  { file = "red_herring_4.wav", text = "I have seven of you on my sensors. There are six of you. Do not look behind you.", tier = 2 },
+]
+
+# ---------------------------------------------------------------- hints (PLACEHOLDER TEXT)
+[lines.hint_password_1]
+variants = [{ file = "hint_password_1.wav", text = "Hint: the override phrase is not hidden on the screen. Look around the unit." }]
+[lines.hint_password_2]
+variants = [{ file = "hint_password_2.wav", text = "Hint: the markings on the case form a word. Order matters." }]
+[lines.hint_password_3]
+variants = [{ file = "hint_password_3.wav", text = "Final hint: it is the name of a bird. A small, fast one. I am being generous." }]
+
+[lines.hint_lightboard_1]
+variants = [{ file = "hint_lightboard_1.wav", text = "Hint: every switch changes four lamps. Not one." }]
+[lines.hint_lightboard_2]
+variants = [{ file = "hint_lightboard_2.wav", text = "Hint: the stickers tell you the target pattern. Match it." }]
+[lines.hint_lightboard_3]
+variants = [{ file = "hint_lightboard_3.wav", text = "Final hint: work one row at a time, from the top. Leave the bottom row for last." }]
+
+[lines.hint_radio_1]
+variants = [{ file = "hint_radio_1.wav", text = "Hint: each pair of dials works together. One coarse, one fine." }]
+[lines.hint_radio_2]
+variants = [{ file = "hint_radio_2.wav", text = "Hint: the signal is Morse code. Short and long. Write it down." }]
+[lines.hint_radio_3]
+variants = [{ file = "hint_radio_3.wav", text = "Final hint: the decoding table is somewhere on the unit. Find it." }]
+
+[lines.hint_captcha_1]
+variants = [{ file = "hint_captcha_1.wav", text = "Hint: the verification terminal requires a key. You have seen a key." }]
+[lines.hint_captcha_2]
+variants = [{ file = "hint_captcha_2.wav", text = "Hint: the questions are about your own company. Ask each other." }]
+[lines.hint_captcha_3]
+variants = [{ file = "hint_captcha_3.wav", text = "Final hint: wrong answers cost you nothing. Try them all." }]
+
+[lines.hint_wires_1]
+variants = [{ file = "hint_wires_1.wav", text = "Hint: not every wire should be cut. Read the cartridges." }]
+[lines.hint_wires_2]
+variants = [{ file = "hint_wires_2.wav", text = "Hint: everyone has a piece of the instructions. Share them." }]
+[lines.hint_wires_3]
+variants = [{ file = "hint_wires_3.wav", text = "Final hint: the order of the cuts matters." }]

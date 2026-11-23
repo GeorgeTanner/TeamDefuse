@@ -1,0 +1,71 @@
+"""Render every screen headlessly to PNGs (no monitor needed). Also a full-flow smoke test.
+
+    python tools/screenshots.py [out_dir]
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pygame  # noqa: E402
+
+from teamdefuse.app import App, parse_args  # noqa: E402
+
+
+def main() -> None:
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else "screenshots")
+    out.mkdir(parents=True, exist_ok=True)
+    app = App(parse_args(["--sim", "--windowed", "--size", "1920x1080", "--fast"]))
+    app.snaps.path = out / "snapshot.json"
+    g, bus, hw = app.game, app.bus, app.hw
+    t = [1000.0]
+
+    def run(seconds: float, step: float = 1 / 30):
+        end = t[0] + seconds
+        while t[0] < end:
+            t[0] += step
+            app.step(t[0])
+
+    def shot(name: str):
+        pygame.image.save(app.screen, str(out / f"{name}.png"))
+        print("saved", name)
+
+    app.audio.start_ambience()
+    run(1.2); shot("01_boot_early")
+    run(2.6); shot("02_boot_links")
+    run(5.0); shot("03_standby")
+    g.start_game(); run(2.5); shot("04_intro")
+    run(3.0)
+    assert g.phase.value == "RUNNING", g.phase
+    g.password_text("KES", ); run(0.5); shot("05_password_typing")
+    g.password.buffer = ""; g.password_text("FALCON"); g.password_submit(); run(0.3); shot("06_access_denied")
+    run(2); g.password_text("KESTREL"); g.password_submit(); run(1.0); shot("07_granted_flash")
+    run(3); shot("08_directives")
+    hw.toggle_key(); run(0.5); hw.button(1); run(1.6); shot("09_captcha")
+    hw.button(0); run(0.5); hw.button(2); run(0.5)   # q2 wrong then right
+    hw.button(2); run(0.5)                           # q3 solved
+    bus.inject("LIGHTBOARD", "SOLVED"); run(1)
+    hw.insert_next(); hw.insert_next(); run(1); shot("10_two_cartridges")
+    g.do_not_push(); run(2.5); bus.inject("SIMON", "PROG:4:12"); run(0.5); shot("11_simon")
+    bus.inject("SIMON", "SOLVED"); run(1)
+    g.t = 1500; g.tier = 1; run(1); shot("12_unstable")
+    if g.simon.value == "ACTIVE": bus.inject("SIMON", "SOLVED"); run(1)
+    bus.inject("RADIO", "SOLVED"); run(1); hw.insert_next(); run(1.5)
+    assert g.phase.value == "FINALE", g.phase
+    bus.inject("WIRES", "PROG:3:8"); bus.inject("WIRES", "STRIKE:X"); run(3); shot("13_finale")
+    app.fac.toggle(); run(0.2); shot("14_facilitator")
+    app.fac.toggle()
+    bus.inject("WIRES", "SOLVED"); run(2); shot("15_win")
+    g.reset_to_standby(); run(1)
+    g.start_game(); run(8); g.force_lose(); run(0.6); shot("16_lose_static"); run(4); shot("17_lose")
+    app.show_sim_help = True; g.reset_to_standby(); run(0.5); shot("18_sim_help")
+    print("flow OK")
+
+
+if __name__ == "__main__":
+    main()

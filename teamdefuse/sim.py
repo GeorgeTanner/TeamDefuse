@@ -1,0 +1,171 @@
+"""Simulated module boards and Uno Q I/O, so the whole game runs on a laptop.
+
+Run with `python -m teamdefuse --sim`. Hold LEFT CTRL and press a key (see SIM_KEYS) to fake
+what players would do on the hardware. The simulated boards speak the real protocol, so the
+game code path is identical to the hardware build.
+"""
+from __future__ import annotations
+
+import logging
+import random
+
+from . import protocol
+from .bus import BusEvent, ModuleBus
+from .hardware import Hardware, HwEvent
+from .protocol import Message
+
+log = logging.getLogger("sim")
+
+
+class SimModule:
+    def __init__(self, name: str, connect_at: float) -> None:
+        self.name = name
+        self.connect_at = connect_at
+        self.online = False
+        self.forced_offline = False
+        self.enabled = False
+        self.state = "IDLE"
+        self.sent: list[str] = []          # every command received, for tests
+
+    def handle(self, m: Message) -> list[str]:
+        self.sent.append(str(m))
+        k = m.kind
+        if k == "WHO":
+            return [f"ID:{self.name}:SIM"]
+        if k in ("ARM", "RESET"):
+            self.enabled, self.state = False, "ARMED"
+        elif k == "ENABLE":
+            self.enabled, self.state = True, "ACTIVE"
+        elif k == "DISABLE":
+            self.enabled = False
+            if self.state != "SOLVED":
+                self.state = "ARMED"
+        elif k == "CMD" and m.arg(0) == "SOLVE":
+            self.state = "SOLVED"
+        else:
+            return []
+        return [f"STATE:{self.state}"]
+
+
+class SimBus(ModuleBus):
+    def __init__(self, cfg, instant: bool = False) -> None:
+        super().__init__()
+        names = [n for n, m in cfg.get_path("modules", {}).items() if m.get("enabled", True)]
+        rnd = random.Random(7)
+        self.mods = {n: SimModule(n, 0.0 if instant else 1.5 + rnd.random() * 4) for n in names}
+        self._t0: float | None = None
+
+    def poll(self, now: float) -> None:
+        if self._t0 is None:
+            self._t0 = now
+        for sm in self.mods.values():
+            if not sm.online and not sm.forced_offline and now - self._t0 >= sm.connect_at:
+                sm.online = True
+                self.events.put(BusEvent("connected", sm.name))
+
+    def send(self, module: str, message: Message) -> bool:
+        sm = self.mods.get(module)
+        if not sm or not sm.online:
+            return False
+        for line in sm.handle(message):
+            self._rx(module, line)
+        return True
+
+    def _rx(self, module: str, line: str) -> None:
+        m = protocol.parse(line)
+        if m and m.kind not in ("ID", "HB"):
+            self.events.put(BusEvent("message", module, m))
+
+    def online(self, module: str) -> bool:
+        return module in self.mods and self.mods[module].online
+
+    def info(self, module: str) -> str:
+        sm = self.mods.get(module)
+        return "SIM " + (sm.state if sm and sm.online else "NO CARRIER")
+
+    # ---- what a player would do --------------------------------------------------
+    def inject(self, module: str, line: str) -> None:
+        sm = self.mods.get(module)
+        if sm and sm.online:
+            if line == "SOLVED":
+                sm.state = "SOLVED"
+            self._rx(module, line)
+
+    def toggle_online(self, module: str) -> None:
+        sm = self.mods.get(module)
+        if not sm:
+            return
+        if sm.online:
+            sm.online, sm.forced_offline = False, True
+            self.events.put(BusEvent("lost", module))
+        else:
+            sm.online, sm.forced_offline = True, False
+            self.events.put(BusEvent("connected", module))
+
+
+class SimHardware(Hardware):
+    def __init__(self, slot_count: int) -> None:
+        super().__init__(slot_count)
+        self.occupied = [False] * slot_count
+        self.locks = [False] * slot_count
+        self.compartment_locked = True
+        self.ejected: list[str] = []
+        self.key_on = False
+
+    def set_slot_lock(self, index: int, locked: bool) -> None:
+        self.locks[index] = locked
+
+    def set_compartment_locked(self, locked: bool) -> None:
+        self.compartment_locked = locked
+
+    def eject(self, module: str) -> None:
+        self.ejected.append(module)
+
+    def slots_occupied(self) -> list[bool]:
+        return list(self.occupied)
+
+    # ---- player actions ------------------------------------------------------------
+    def insert_next(self) -> None:
+        for i, occ in enumerate(self.occupied):
+            if not occ:
+                self.occupied[i] = True
+                self.events.put(HwEvent("slot", i, 1))
+                return
+
+    def remove_all(self) -> None:
+        for i, occ in enumerate(self.occupied):
+            if occ and not self.locks[i]:
+                self.occupied[i] = False
+                self.events.put(HwEvent("slot", i, 0))
+
+    def toggle_key(self) -> None:
+        self.key_on = not self.key_on
+        self.events.put(HwEvent("captcha_key", int(self.key_on)))
+
+    def button(self, i: int) -> None:
+        self.events.put(HwEvent("captcha_button", i))
+
+
+# LEFT CTRL + key  ->  (description, action(bus, hw, game))
+SIM_KEYS: dict[str, tuple[str, object]] = {
+    "l": ("Lightboard solved", lambda b, h, g: b.inject("LIGHTBOARD", "SOLVED")),
+    "o": ("Radio solved", lambda b, h, g: b.inject("RADIO", "SOLVED")),
+    "p": ("Radio progress +1", lambda b, h, g: b.inject("RADIO", f"PROG:{g.modules['RADIO'].progress[0] + 1}:3")),
+    "s": ("Simon solved", lambda b, h, g: b.inject("SIMON", "SOLVED")),
+    "a": ("Simon progress +1", lambda b, h, g: b.inject("SIMON", f"PROG:{g.simon_progress[0] + 1}:12")),
+    "x": ("Simon strike", lambda b, h, g: b.inject("SIMON", "STRIKE:WRONG")),
+    "k": ("CAPTCHA keyswitch", lambda b, h, g: h.toggle_key()),
+    "1": ("CAPTCHA button 1 (red)", lambda b, h, g: h.button(0)),
+    "2": ("CAPTCHA button 2 (green)", lambda b, h, g: h.button(1)),
+    "3": ("CAPTCHA button 3 (blue)", lambda b, h, g: h.button(2)),
+    "4": ("CAPTCHA button 4 (yellow)", lambda b, h, g: h.button(3)),
+    "c": ("Insert cartridge", lambda b, h, g: h.insert_next()),
+    "v": ("Remove unlocked cartridges", lambda b, h, g: h.remove_all()),
+    "w": ("Correct wires: finale solved", lambda b, h, g: b.inject("WIRES", "SOLVED")),
+    "e": ("Wrong wire cut", lambda b, h, g: b.inject("WIRES", "STRIKE:WRONG_WIRE")),
+    "d": ("DO NOT PUSH button", lambda b, h, g: g.do_not_push()),
+    "5": ("Unplug/replug LIGHTBOARD", lambda b, h, g: b.toggle_online("LIGHTBOARD")),
+    "6": ("Unplug/replug RADIO", lambda b, h, g: b.toggle_online("RADIO")),
+    "7": ("Unplug/replug SIMON", lambda b, h, g: b.toggle_online("SIMON")),
+    "8": ("Unplug/replug WIRES", lambda b, h, g: b.toggle_online("WIRES")),
+}
