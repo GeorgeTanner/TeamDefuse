@@ -1,0 +1,152 @@
+# TeamDefuse module firmware
+
+There is one sketch per Nano R4 module board. All three share the `TeamDefuse` library: the
+Uno Q link protocol, drivers, and the puzzle logic.
+
+| Sketch | Board ID | Hardware |
+|---|---|---|
+| `simon/` | `SIMON` | 24 lamp buttons in 4 groups of 6; 2× MCP23017 (inputs), 3× TPIC6B595 (12 V lamps) |
+| `lightboard/` | `LIGHTBOARD` | 56 lamps in 8×7; 42 toggles; 3× MCP23017, 7× TPIC6B595; ejector solenoid |
+| `wires/` | `WIRES` | up to 48 wires on 3× MCP23017; optional cover lock |
+| `teamdefuse_q_io/` | – | runs on the Uno Q's own STM32, not a Nano (see the main README) |
+
+The Radio module (Teensy 4.1) isn't written yet. It will use the same library, since the
+`td_core` part is plain C++.
+
+## Layout
+
+```
+libraries/TeamDefuse/src/
+  td_core/        plain C++, no Arduino headers; unit-tested on a laptop
+    Link.h        protocol: ID handshake, HB, ARM/ENABLE/DISABLE/DIFF/CMD, STATE, PROG...
+    Core.h        event queue, 64-bit debouncer, RNG
+    SimonLogic.h  LightboardLogic.h  WiresLogic.h
+  hw/Hardware.h   MCP23017, TPIC6B595 chain, serial adapter, solenoid pulse, status LED
+<module>/config.h pins, wiring tables, puzzles/rules  <- the only file you normally edit
+<module>/<module>.ino   glue: inputs -> logic -> lamps, events -> Uno Q
+test/             laptop tests (logic) and test/native (sketches built against an Arduino mock)
+```
+
+## Building and flashing
+
+**Arduino IDE:**
+1. Set File › Preferences › *Sketchbook location* to this `firmware/` folder. The IDE then
+   finds `libraries/TeamDefuse` automatically.
+2. Install the Arduino UNO R4 Boards core (`arduino:renesas_uno`). It covers the Nano R4.
+3. Open `simon/simon.ino`, choose the Nano R4, and upload.
+
+**arduino-cli:**
+```bash
+arduino-cli compile --libraries firmware/libraries -b <nano-r4-fqbn> firmware/simon
+```
+Run `arduino-cli board listall nano` to get the FQBN.
+
+> I couldn't compile against the real Renesas core here; the sketches were only
+> compile-checked against an Arduino mock. Watch the first real build for core-specific
+> differences: `Serial`/`WDT` types, `Wire.requestFrom` overloads, and `analogWrite` on the
+> G pin. If `WDT.h` is missing for your board, set `TD_USE_WDT 0` in `config.h`.
+
+## Testing without hardware
+
+```bash
+make -C firmware/test
+```
+This runs the puzzle and protocol unit tests (1030 checks, built with the ASan/UBSan
+sanitizers).
+
+```bash
+python -m pytest tests/test_firmware_interop.py
+```
+This builds each sketch natively and runs it on a pseudo-terminal against the real Uno Q
+Python code, playing a full game end to end.
+
+## Bench testing a real board (no Uno Q needed)
+
+Open Serial Monitor at 115200 with the line ending set to *Newline*. The board prints
+`ID:<NAME>:1.0` and `HB` every 500 ms. Type:
+
+| Command | Effect |
+|---|---|
+| `CMD:DEBUG:1` | logs every input change (`LOG:BTN:n`, `LOG:TOGGLE:t:v`, `LOG:WIRE:w:v`): use this to check wiring and mapping |
+| `CMD:TEST` | lamp chase through every output in order (Simon, Lightboard) |
+| `ARM` then `ENABLE` | starts the puzzle (Simon also needs `CMD:START:FULL`) |
+| `DIFF:1`..`3` | difficulty, applied at the next `ARM` |
+| `CMD:EJECT` | fires the Lightboard ejector |
+| `CMD:SOLVE` | forces the solved state |
+
+**Status LED:**
+* **Slow blink:** OK.
+* **Fast blink:** FAULT. The `LOG:` line says why: a missing expander, a bad symbol table, a
+  bad rule, or wires not reset.
+* **Double blink:** the Uno Q has gone silent for more than 5 s.
+
+## How each puzzle behaves
+
+### Simon Says (`SIMON`)
+
+* **The twist:** each of the 12 symbols is on exactly two buttons, on different panels. When
+  a button lights, the player holding the other copy of that symbol must press theirs.
+  Pressing the lit button itself is a strike. `SYMBOL_OF` in `config.h` is checked at boot;
+  if it breaks the rule, the board reports `STATE:FAULT` and won't start.
+* **Rounds:** Classic Simon. Round *r* replays the first *r* steps, then the players
+  reproduce them.
+  * A wrong press is a strike: every lamp flashes, then the round replays.
+  * 12 s with no press: the round replays, with no strike.
+* **`DIFF`** sets the speed and length:
+
+  | DIFF | Rounds (full / short) | Lamp on / gap |
+  |---|---|---|
+  | 1 | 6 / 3 | 700 / 300 ms |
+  | 2 | 8 / 4 | 550 / 220 ms |
+  | 3 | 10 / 5 | 430 / 170 ms |
+
+* **Reports:** `PROG:<round>:<total>` after each completed round.
+* **Solved:** a chase-and-flash animation.
+* **Repeats:** `CMD:START` while a run is in progress is ignored. After `SOLVED`, a new
+  `ENABLE` + `CMD:START:SHORT` runs again (the repeat).
+
+### Lightboard (`LIGHTBOARD`)
+
+* **Grid:** each toggle inverts the 4 lamps around it. Lamps = start pattern XOR the effect of
+  every toggle flipped **since the game was enabled**. Where the last team left the switches
+  doesn't matter, so the switches never need resetting.
+* **Puzzles:** a puzzle is the set of toggles to flip (`PUZZLES` in `config.h`, one per
+  `DIFF`). It is always solvable, and it is the only solution, so the clue stickers can
+  point at exact switches. Set `RANDOM_PUZZLE` only if the clues don't depend on a fixed
+  puzzle.
+* **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms.
+* **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.
+
+### Cut-the-wire (`WIRES`)
+
+* **Fitted wires:** `WIRES_FITTED` channels are used and the rest are ignored.
+* **Rules:** a rule is a list of wires to cut, ordered or not (`RULES` in `config.h`, one per
+  `DIFF`).
+  * Cutting any other wire is a strike: `STRIKE:WRONG_WIRE:n`, once per wire.
+  * In an ordered rule, a listed wire cut out of turn is a strike (`STRIKE:WRONG_ORDER:n`),
+    but it still counts, so the puzzle stays solvable.
+* **Debounce:** 80 ms, and cuts latch: a wire that touches again is still cut.
+* **Faults:** when not enabled (standby, or before the finale), any cut wire is reported as
+  `STATE:FAULT`, with `LOG:WIRES_CUT:3,7`. The Q's pre-flight screen shows "CHECK BOARD".
+  Re-clamping the segment clears it.
+* **Early cuts:** wires already cut when the finale enables are judged straight away, with
+  no order strike.
+* **Reports:** `EVT:CUT:n` for every cut while enabled. The Q plays a snip sound for each.
+
+## Hardware notes
+
+* **TPIC6B595:**
+  * Put a 10 kΩ pull-up from **G** to 5 V so lamps stay dark while the Nano boots or is
+    being flashed.
+  * Tie SRCLR to 5 V.
+  * SPI runs at 1 MHz, and the pattern is re-sent every 500 ms in case of noise on long
+    lamp cables.
+* **MCP23017:** all inputs use the internal pull-ups, read 200×/s.
+  * With long switch runs, add 4.7 kΩ external I²C pull-ups and consider 100 kHz:
+    `Wire.setClock` in `setup()`.
+  * A chip that stops answering puts the board into FAULT, and it retries every 2 s. It
+    never hangs.
+* **Ejector and lock solenoids:** drive them through a logic-level MOSFET with a flyback
+  diode. Ejectors are pulsed (400 ms) and never held.
+* **Watchdog:** a 2 s hardware watchdog resets the board if the loop ever stalls. The Uno Q
+  sees it reconnect and re-syncs it without wiping progress.

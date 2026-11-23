@@ -120,10 +120,14 @@ do_not_push = ["f13"]
 pin = ""                        # optional PIN to open the facilitator console ("" = none)
 
 # Module boards on the USB hub. Map by announced ID, never by port path.
+# difficulty (1-3) is sent as DIFF:n before every ARM:
+#   LIGHTBOARD: which puzzle (PUZZLES row in firmware/lightboard/config.h)
+#   SIMON:      speed and number of rounds    WIRES: which cutting rule
 [modules.LIGHTBOARD]
 enabled = true
 cartridge = true
 eject = "module"                # "module": send CMD:EJECT; "local": Uno Q MCU fires the ejector
+difficulty = 2
 [modules.RADIO]
 enabled = true
 cartridge = true
@@ -131,9 +135,11 @@ eject = "module"
 [modules.SIMON]
 enabled = true
 cartridge = false
+difficulty = 2
 [modules.WIRES]
 enabled = true
 cartridge = false
+difficulty = 2
 
 [serial]
 baud              = 115200

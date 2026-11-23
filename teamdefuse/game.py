@@ -216,6 +216,13 @@ class Game:
         if m and not m.local:
             self.bus.send(name, message)
 
+    def _arm(self, name: str) -> None:
+        """Send the configured difficulty, then ARM (module resets to a fresh puzzle)."""
+        diff = self.cfg.get_path(f"modules.{name}.difficulty")
+        if diff:
+            self._send(name, protocol.msg("DIFF", int(diff)))
+        self._send(name, protocol.ARM)
+
     def _set_phase(self, phase: Phase) -> None:
         log.info("phase %s -> %s", self.phase.value, phase.value)
         self.phase = phase
@@ -331,7 +338,7 @@ class Game:
         self._set_phase(Phase.STANDBY)
         self.paused = False
         for m in self.bus_modules:
-            self._send(m.name, protocol.ARM)
+            self._arm(m.name)
             self._send(m.name, protocol.DISABLE)
         self.hw.set_compartment_locked(True)
         for i in range(self.slot_count):
@@ -347,7 +354,7 @@ class Game:
             log.warning("starting with cartridges still in slots: %s", occupied)
         self.slots = [False] * self.slot_count   # ignore leftovers; facilitator was warned
         for m in self.bus_modules:
-            self._send(m.name, protocol.ARM)
+            self._arm(m.name)
             self._send(m.name, protocol.DISABLE)
         self.hw.set_compartment_locked(True)
         self._set_phase(Phase.INTRO)
@@ -583,11 +590,19 @@ class Game:
             self.on_module_message(m, ev.message)
 
     def _resync(self, m: Module) -> None:
-        """A board (re)connected: bring it back in line with what the game thinks."""
-        self._send(m.name, protocol.ARM)
+        """A board (re)connected: bring it back in line with what the game thinks.
+
+        Mid-game we never re-ARM: if only the USB link blipped, the board kept its puzzle
+        state and ARM would wipe the team's progress. A board that really rebooted is
+        already in its fresh armed state.
+        """
         if self.phase not in IN_GAME:
+            self._arm(m.name)
             self._send(m.name, protocol.DISABLE)
             return
+        diff = self.cfg.get_path(f"modules.{m.name}.difficulty")
+        if diff:
+            self._send(m.name, protocol.msg("DIFF", int(diff)))
         if m.state == ModState.SOLVED:
             self._send(m.name, protocol.cmd("SOLVE"))
         elif m.state == ModState.ACTIVE:

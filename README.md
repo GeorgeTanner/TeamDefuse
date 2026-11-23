@@ -7,7 +7,8 @@ inputs.
 ```
 python -m teamdefuse --sim --windowed --fast      # laptop: everything simulated
 python -m teamdefuse                              # Uno Q: real boards, fullscreen
-python -m pytest                                  # 28 tests: game rules + serial handshake
+python -m pytest                                  # game rules, serial handshake, firmware end-to-end
+make -C firmware/test                             # module firmware logic tests
 python tools/screenshots.py screenshots/          # render every screen to PNG, headless
 ```
 
@@ -42,7 +43,7 @@ python -m teamdefuse --sim --windowed --fast
 | `config/default.toml` | Every tunable. Put your overrides in `config/local.toml` (git-ignored). |
 | `config/voice_lines.toml` | Script for the AI: triggers, 2–4 variants each, file names. |
 | `firmware/teamdefuse_q_io/` | STM32 sketch for the Uno Q: slot sensors, lock solenoids, latch, CAPTCHA, ejector. |
-| `firmware/module_template/` | Nano R4 / Teensy starting point that implements the protocol. |
+| `firmware/simon`, `lightboard`, `wires` | Nano R4 module sketches + shared `TeamDefuse` library: see `firmware/README.md`. |
 
 ## Game flow as implemented
 

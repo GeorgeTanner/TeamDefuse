@@ -1,0 +1,436 @@
+// Laptop unit tests for the module firmware logic (no Arduino needed).
+//   cd firmware/test && make
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "td_core/Core.h"
+#include "td_core/LightboardLogic.h"
+#include "td_core/Link.h"
+#include "td_core/SimonLogic.h"
+#include "td_core/WiresLogic.h"
+
+using namespace td;
+
+static int g_fail = 0, g_checks = 0;
+#define CHECK(cond)                                                     \
+  do {                                                                  \
+    g_checks++;                                                         \
+    if (!(cond)) {                                                      \
+      g_fail++;                                                         \
+      std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);     \
+    }                                                                   \
+  } while (0)
+#define TEST(name) static void name()
+#define RUN(name)                      \
+  do {                                 \
+    std::printf("%s\n", #name);        \
+    name();                            \
+  } while (0)
+
+// Drain an event queue into a readable list like "PROG:3:8", "STRIKE:1:5", "SOLVED".
+template <class Q>
+static std::vector<std::string> drain(Q& q) {
+  std::vector<std::string> out;
+  Event e;
+  char buf[48];
+  while (q.pop(e)) {
+    switch (e.type) {
+      case Ev::Progress: std::snprintf(buf, sizeof buf, "PROG:%d:%d", e.a, e.b); break;
+      case Ev::Strike: std::snprintf(buf, sizeof buf, "STRIKE:%s:%d", strikeName(e.a), e.b); break;
+      case Ev::Solved: std::snprintf(buf, sizeof buf, "SOLVED"); break;
+      case Ev::Cut: std::snprintf(buf, sizeof buf, "CUT:%d", e.a); break;
+      case Ev::Fault: std::snprintf(buf, sizeof buf, "FAULT:%d", e.a); break;
+    }
+    out.push_back(buf);
+  }
+  return out;
+}
+static bool has(const std::vector<std::string>& v, const std::string& s) {
+  for (auto& x : v)
+    if (x == s) return true;
+  return false;
+}
+
+// ================================================================================ link
+struct FakeIO : LinkIO {
+  std::string in, out;
+  bool listening = true;
+  int read() override {
+    if (in.empty()) return -1;
+    char c = in[0];
+    in.erase(0, 1);
+    return (unsigned char)c;
+  }
+  int availableForWrite() override { return listening ? 256 : 0; }
+  void write(const char* s, size_t n) override { out.append(s, n); }
+  std::vector<std::string> lines() {
+    std::vector<std::string> v;
+    size_t p;
+    while ((p = out.find('\n')) != std::string::npos) {
+      v.push_back(out.substr(0, p));
+      out.erase(0, p + 1);
+    }
+    return v;
+  }
+};
+
+struct RecHandler : LinkHandler {
+  std::vector<std::string> calls;
+  void onArm() override { calls.push_back("arm"); }
+  void onEnable() override { calls.push_back("enable"); }
+  void onDisable() override { calls.push_back("disable"); }
+  void onDifficulty(int d) override { calls.push_back("diff" + std::to_string(d)); }
+  void onCommand(const char* n, const char* a) override { calls.push_back(std::string("cmd ") + n + " " + a); }
+  void onHostLost() override { calls.push_back("lost"); }
+  void onHostBack() override { calls.push_back("back"); }
+};
+
+TEST(test_line_parser) {
+  LineParser p;
+  const char* s = "cmd:START:FULL\r\n";
+  int ready = 0;
+  for (const char* c = s; *c; c++)
+    if (p.feed(*c)) {
+      ready++;
+      CHECK(p.is("CMD"));
+      CHECK(std::string(p.arg(0)) == "START");
+      CHECK(std::string(p.arg(1)) == "FULL");
+      CHECK(std::string(p.arg(2)) == "");
+    }
+  CHECK(ready == 1);
+  std::string junk(100, 'X');  // over-long line is discarded, next line still works
+  for (char c : junk + "\nWHO\n") ready += p.feed(c);
+  CHECK(ready == 2 && p.is("WHO"));
+  for (char c : std::string("A\x01" "B\nHB\n")) ready += p.feed(c);  // non-printable dropped
+  CHECK(ready == 3 && p.is("HB"));
+}
+
+TEST(test_link_handshake_and_states) {
+  FakeIO io;
+  RecHandler h;
+  Link link("SIMON", "1.0");
+  link.begin(io, h, 0);
+  auto l = io.lines();
+  CHECK(l.size() == 2 && l[0] == "ID:SIMON:1.0" && l[1] == "STATE:IDLE");
+
+  io.in = "WHO\nDIFF:3\nARM\nENABLE\nCMD:START:SHORT\n";
+  link.poll(10);
+  l = io.lines();
+  CHECK(has(l, "ID:SIMON:1.0"));
+  CHECK(has(l, "STATE:ARMED") && has(l, "STATE:ACTIVE"));
+  CHECK(link.enabled() && link.difficulty() == 3);
+  CHECK(h.calls == (std::vector<std::string>{"diff3", "arm", "enable", "cmd START SHORT"}));
+
+  link.solved();
+  l = io.lines();
+  CHECK(l == (std::vector<std::string>{"SOLVED", "STATE:SOLVED"}));
+  io.in = "DISABLE\nENABLE\n";
+  link.poll(20);
+  CHECK(link.state() == ModState::Solved);  // solved survives disable/enable
+  link.restart();
+  CHECK(link.state() == ModState::Active);
+}
+
+TEST(test_link_heartbeat_fault_and_host_loss) {
+  FakeIO io;
+  RecHandler h;
+  Link link("WIRES", "1.0");
+  link.begin(io, h, 0);
+  io.lines();
+  link.poll(600);
+  CHECK(io.lines() == std::vector<std::string>{"HB"});
+  link.setFault(true);
+  CHECK(io.lines() == std::vector<std::string>{"STATE:FAULT"});
+  io.in = "HB\n";
+  link.poll(700);
+  link.poll(700 + Link::HOST_TIMEOUT_MS + 1);
+  CHECK(link.hostLost() && h.calls.back() == "lost");
+  io.in = "HB\n";
+  link.poll(9000);
+  CHECK(!link.hostLost() && h.calls.back() == "back");
+  io.listening = false;  // host gone: nothing blocks, lines are dropped
+  link.strike("WRONG_WIRE", 4);
+  CHECK(link.dropped() == 1);
+}
+
+// =============================================================================== simon
+static const uint8_t SYMBOLS[24] = {
+    0, 1, 2, 3, 4,  5,   // group 0
+    6, 7, 8, 9, 10, 11,  // group 1
+    7, 0, 9, 2, 11, 4,   // group 2
+    1, 6, 3, 8, 5,  10,  // group 3
+};
+
+static void run_until(SimonLogic& s, SimonLogic::Phase p, uint32_t& now, uint32_t limit = 60000) {
+  for (uint32_t i = 0; i < limit && s.phase() != p; i += 10) {
+    now += 10;
+    s.update(now);
+  }
+}
+
+TEST(test_simon_symbol_table_validation) {
+  SimonLogic s;
+  CHECK(s.configure(SYMBOLS) == 0);
+  for (uint8_t i = 0; i < 24; i++) {
+    CHECK(s.partner(s.partner(i)) == i);
+    CHECK(s.partner(i) / 6 != i / 6);  // always on another panel
+  }
+  uint8_t bad[24];
+  memcpy(bad, SYMBOLS, 24);
+  bad[1] = 0;  // symbol 0 now on buttons 0 and 1 (same group) and 13
+  CHECK(s.configure(bad) != 0);
+  memcpy(bad, SYMBOLS, 24);
+  bad[23] = 12;  // out of range
+  CHECK(s.configure(bad) == 24);
+}
+
+TEST(test_simon_full_run_solves) {
+  SimonLogic s;
+  s.configure(SYMBOLS);
+  s.setDifficulty(1);
+  uint32_t now = 1000;
+  s.start(false, 1234, now);
+  CHECK(s.total() == 6);
+  CHECK(drain(s.events()) == std::vector<std::string>{"PROG:0:6"});
+  bool sawLamp = false;
+  for (uint8_t r = 1; r <= s.total(); r++) {
+    run_until(s, SimonLogic::Phase::Showing, now);
+    if (r == 1) {  // first step's lamp is lit early in Showing
+      sawLamp = s.lamps(now + 10) == (1UL << s.step(0));
+    }
+    run_until(s, SimonLogic::Phase::Input, now);
+    for (uint8_t i = 0; i < r; i++) {
+      s.press(s.partner(s.step(i)), now);
+      now += 150;
+    }
+  }
+  CHECK(sawLamp);
+  auto ev = drain(s.events());
+  CHECK(has(ev, "PROG:6:6") && has(ev, "SOLVED"));
+  CHECK(s.phase() == SimonLogic::Phase::SolvedAnim);
+  run_until(s, SimonLogic::Phase::Done, now);
+  CHECK(!s.running());
+}
+
+TEST(test_simon_pressing_lit_button_is_a_strike) {
+  SimonLogic s;
+  s.configure(SYMBOLS);
+  uint32_t now = 0;
+  s.start(true, 99, now);
+  drain(s.events());
+  run_until(s, SimonLogic::Phase::Input, now);
+  s.press(s.step(0), now);  // the lit button itself, not its partner
+  auto ev = drain(s.events());
+  CHECK(ev.size() == 1 && ev[0].rfind("STRIKE:WRONG_BUTTON", 0) == 0);
+  CHECK(s.phase() == SimonLogic::Phase::Error);
+  CHECK(s.lamps(now + 10) == SimonLogic::ALL);  // error flash on every panel
+  run_until(s, SimonLogic::Phase::Input, now);  // replays the same round
+  CHECK(s.round() == 1);
+  s.press(s.partner(s.step(0)), now);
+  CHECK(drain(s.events()) == std::vector<std::string>{"PROG:1:4"});
+}
+
+TEST(test_simon_presses_ignored_during_playback_and_timeout_replays) {
+  SimonLogic s;
+  s.configure(SYMBOLS);
+  uint32_t now = 0;
+  s.start(false, 5, now);
+  drain(s.events());
+  run_until(s, SimonLogic::Phase::Showing, now);
+  s.press(s.partner(s.step(0)), now);  // during playback: ignored
+  CHECK(s.events().size() == 0);
+  run_until(s, SimonLogic::Phase::Input, now);
+  now += SimonLogic::INPUT_TIMEOUT_MS + 10;
+  s.update(now);
+  CHECK(s.phase() == SimonLogic::Phase::LeadIn);  // replay, no strike
+  CHECK(s.events().size() == 0);
+}
+
+TEST(test_simon_start_ignored_while_running_and_force_solve) {
+  SimonLogic s;
+  s.configure(SYMBOLS);
+  uint32_t now = 0;
+  s.start(false, 5, now);
+  uint8_t first = s.step(0);
+  s.start(true, 77, now);  // repeated START (e.g. Q resync) doesn't restart
+  CHECK(s.step(0) == first && s.total() == 8);
+  s.forceSolve(now);
+  CHECK(has(drain(s.events()), "SOLVED"));
+  s.reset();
+  CHECK(s.phase() == SimonLogic::Phase::Idle && s.lamps(now) == 0);
+}
+
+// ========================================================================== lightboard
+TEST(test_lightboard_geometry) {
+  CHECK(LightboardLogic::TOGGLES == 42 && LightboardLogic::LAMPS == 56);
+  CHECK(LightboardLogic::toggleEffect(0) ==
+        (LightboardLogic::lamp(0, 0) | LightboardLogic::lamp(1, 0) | LightboardLogic::lamp(0, 1) |
+         LightboardLogic::lamp(1, 1)));
+  CHECK(popcount64(LightboardLogic::toggleEffect(41)) == 4);
+  CHECK(LightboardLogic::toggleEffect(41) & LightboardLogic::lamp(7, 6));
+  // Injective: no non-empty toggle set has zero effect (checked over all single/pair sets)
+  for (uint8_t a = 0; a < 42; a++)
+    for (uint8_t b = a; b < 42; b++) {
+      uint64_t set = bit64(a) | bit64(b);
+      CHECK(LightboardLogic::effect(set) != 0);
+    }
+}
+
+TEST(test_lightboard_solve_relative_to_any_switch_positions) {
+  LightboardLogic lb;
+  uint64_t sol = LightboardLogic::toggle(1, 1) | LightboardLogic::toggle(4, 2) | LightboardLogic::toggle(6, 5);
+  lb.setPuzzle(sol, 0);
+  lb.arm();
+  uint64_t sw = 0x2A5A5A5A5ULL & LightboardLogic::toggleMask();  // whatever last team left
+  uint32_t now = 0;
+  lb.enable(sw, now);
+  CHECK(lb.current() == LightboardLogic::effect(sol));
+  CHECK(lb.lamps(now) == lb.current());
+  drain(lb.events());
+  sw ^= LightboardLogic::toggle(1, 1);
+  now += 400;
+  lb.update(sw, now);
+  sw ^= LightboardLogic::toggle(0, 0);  // a wrong flip
+  now += 400;
+  lb.update(sw, now);
+  CHECK(!lb.solved());
+  sw ^= LightboardLogic::toggle(0, 0) ^ LightboardLogic::toggle(4, 2) ^ LightboardLogic::toggle(6, 5);
+  now += 400;
+  lb.update(sw, now);
+  CHECK(lb.solved());
+  auto ev = drain(lb.events());
+  CHECK(has(ev, "PROG:56:56") && has(ev, "SOLVED"));
+  CHECK(lb.lamps(now) == LightboardLogic::lampMask());  // flashing starts lit
+  now += LightboardLogic::SOLVED_FLASH_MS + 1;
+  lb.update(sw, now);
+  CHECK(lb.phase() == LightboardLogic::Phase::Solved);
+  sw ^= LightboardLogic::toggle(2, 2);  // flipping after solve changes nothing
+  lb.update(sw, now + 10);
+  CHECK(lb.solved() && lb.events().size() == 0);
+}
+
+TEST(test_lightboard_switches_moved_before_enable_dont_count) {
+  LightboardLogic lb;
+  uint64_t sol = LightboardLogic::toggle(3, 3);
+  lb.setPuzzle(sol, 0);
+  lb.arm();
+  lb.update(sol, 0);  // flipped in standby while disabled
+  CHECK(lb.lamps(0) == 0);
+  lb.enable(sol, 10);  // baseline taken now
+  CHECK(!lb.solved());
+  lb.disable();
+  lb.enable(0, 20);  // re-enable keeps the baseline: flipping it back solves
+  CHECK(lb.solved());
+}
+
+TEST(test_lightboard_progress_is_throttled) {
+  LightboardLogic lb;
+  lb.setPuzzle(LightboardLogic::toggle(0, 0) | LightboardLogic::toggle(5, 5), 0);
+  lb.arm();
+  lb.enable(0, 1000);
+  drain(lb.events());
+  lb.update(LightboardLogic::toggle(3, 3), 1010);  // within 300 ms of the first report
+  CHECK(lb.events().size() == 0);
+  lb.update(LightboardLogic::toggle(3, 3), 1400);
+  CHECK(lb.events().size() == 1);
+}
+
+// =============================================================================== wires
+TEST(test_wires_unordered) {
+  WiresLogic w;
+  w.configure(lowMask(32));
+  const uint8_t rule[] = {3, 7, 12};
+  CHECK(w.setRule(rule, 3, false));
+  w.arm(0);
+  CHECK(!w.fault());
+  w.enable(0, 0);
+  w.update(bit64(12), 10);
+  w.update(bit64(12) | bit64(3), 20);
+  w.update(bit64(12) | bit64(3) | bit64(5), 30);  // wrong wire
+  w.update(bit64(12) | bit64(3), 40);             // wire 5 "touches" again: still cut
+  w.update(bit64(12) | bit64(3) | bit64(5), 50);  // no second strike
+  w.update(bit64(12) | bit64(3) | bit64(5) | bit64(7), 60);
+  auto ev = drain(w.events());
+  std::vector<std::string> want = {"CUT:12", "PROG:1:3", "CUT:3",  "PROG:2:3",
+                                   "CUT:5",  "STRIKE:WRONG_WIRE:5", "CUT:7", "PROG:3:3", "SOLVED"};
+  CHECK(ev == want);
+}
+
+TEST(test_wires_ordered_strike_but_still_solvable) {
+  WiresLogic w;
+  w.configure(lowMask(32));
+  const uint8_t rule[] = {5, 11, 18};
+  CHECK(w.setRule(rule, 3, true));
+  w.arm(0);
+  w.enable(0, 0);
+  w.update(bit64(11), 10);  // too early
+  w.update(bit64(11) | bit64(5), 20);
+  w.update(bit64(11) | bit64(5) | bit64(18), 30);
+  auto ev = drain(w.events());
+  CHECK(has(ev, "STRIKE:WRONG_ORDER:11"));
+  CHECK(!has(ev, "STRIKE:WRONG_ORDER:5") && !has(ev, "STRIKE:WRONG_ORDER:18"));
+  CHECK(has(ev, "SOLVED"));
+}
+
+TEST(test_wires_fault_when_not_reset_and_early_cuts) {
+  WiresLogic w;
+  w.configure(lowMask(32));
+  const uint8_t rule[] = {1, 2};
+  CHECK(w.setRule(rule, 2, true));
+  w.arm(bit64(1) | bit64(40));  // 40 isn't fitted: ignored
+  CHECK(w.fault());
+  CHECK(w.events().size() == 0);
+  w.update(0, 5);  // facilitator re-clamped the segment
+  CHECK(!w.fault());
+  w.update(bit64(2) | bit64(9), 6);  // cut before the finale was enabled
+  drain(w.events());
+  w.enable(bit64(2) | bit64(9), 10);  // judged at enable, no order strike
+  auto ev = drain(w.events());
+  CHECK(has(ev, "FAULT:0") && has(ev, "STRIKE:WRONG_WIRE:9") && has(ev, "PROG:1:2"));
+  CHECK(!has(ev, "STRIKE:WRONG_ORDER:2"));
+  w.update(bit64(2) | bit64(9) | bit64(1), 20);
+  CHECK(has(drain(w.events()), "SOLVED"));
+}
+
+TEST(test_wires_rule_validation) {
+  WiresLogic w;
+  w.configure(lowMask(30));
+  const uint8_t unfitted[] = {1, 31};
+  const uint8_t dup[] = {4, 4};
+  CHECK(!w.setRule(unfitted, 2, false));
+  CHECK(!w.setRule(dup, 2, false));
+}
+
+TEST(test_debouncer) {
+  Debouncer<8> d(20);
+  d.reset(0, 0);
+  CHECK(d.update(0x01, 5) == 0);    // too soon
+  CHECK(d.update(0x00, 10) == 0);   // bounce back
+  CHECK(d.update(0x01, 12) == 0);
+  CHECK(d.update(0x01, 33) == 0x01);
+  CHECK(d.stable() == 0x01);
+  CHECK(d.update(0x01, 60) == 0);
+}
+
+int main() {
+  RUN(test_line_parser);
+  RUN(test_link_handshake_and_states);
+  RUN(test_link_heartbeat_fault_and_host_loss);
+  RUN(test_simon_symbol_table_validation);
+  RUN(test_simon_full_run_solves);
+  RUN(test_simon_pressing_lit_button_is_a_strike);
+  RUN(test_simon_presses_ignored_during_playback_and_timeout_replays);
+  RUN(test_simon_start_ignored_while_running_and_force_solve);
+  RUN(test_lightboard_geometry);
+  RUN(test_lightboard_solve_relative_to_any_switch_positions);
+  RUN(test_lightboard_switches_moved_before_enable_dont_count);
+  RUN(test_lightboard_progress_is_throttled);
+  RUN(test_wires_unordered);
+  RUN(test_wires_ordered_strike_but_still_solvable);
+  RUN(test_wires_fault_when_not_reset_and_early_cuts);
+  RUN(test_wires_rule_validation);
+  RUN(test_debouncer);
+  std::printf("\n%d checks, %d failed\n", g_checks, g_fail);
+  return g_fail ? 1 : 0;
+}

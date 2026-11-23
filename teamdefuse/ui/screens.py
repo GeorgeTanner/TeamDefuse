@@ -193,9 +193,10 @@ class Renderer:
         for i, m in enumerate(game.bus_modules):
             cx = x + (i % 2) * 320
             cy = y + (i // 2) * 24
-            ok = m.online
+            ok = m.online and m.reported != "FAULT"
+            status = "NO CARRIER" if not m.online else ("CHECK BOARD" if m.reported == "FAULT" else "LINKED")
             self.t(surf, f"{m.label:<16}", (cx, cy), 20, th.fg, glow=False)
-            self.t(surf, "LINKED" if ok else "NO CARRIER", (cx + 190, cy), 20, th.hi if ok else th.alert, glow=False)
+            self.t(surf, status, (cx + 190, cy), 20, th.hi if ok else th.alert, glow=False)
         y += ((len(game.bus_modules) + 1) // 2) * 24 + 4
         occ = game.hw.slots_occupied()
         slots_ok = not any(occ)

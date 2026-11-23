@@ -138,7 +138,8 @@ class Facilitator:
             f"SIMON {g.simon.value} runs {g.simon_runs} next {due}  repeat {'Y' if g.simon_repeat_pending else 'N'}",
         ]
         for m in g.bus_modules:
-            lines.append(f"{m.name:<10} {m.state.value:<7} {g.bus.info(m.name)[:30]}")
+            rep = f"[{m.reported}]" if m.reported else ""
+            lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {g.bus.info(m.name)[:22]}")
         for ln in lines:
             r.t(surf, ln, (x, y), 18, th.fg, glow=False)
             y += 18

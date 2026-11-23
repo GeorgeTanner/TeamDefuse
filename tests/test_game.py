@@ -270,7 +270,8 @@ def test_module_reconnect_resyncs_state(rig):
     rig.bus.mods["LIGHTBOARD"].sent.clear()
     rig.bus.toggle_online("LIGHTBOARD")
     rig.tick(0.1)
-    assert rig.bus.mods["LIGHTBOARD"].sent[:2] == ["ARM", "ENABLE"]
+    sent = rig.bus.mods["LIGHTBOARD"].sent
+    assert "ENABLE" in sent and "ARM" not in sent    # never wipe progress mid-game
 
 
 def test_solved_from_locked_module_ignored(rig):
