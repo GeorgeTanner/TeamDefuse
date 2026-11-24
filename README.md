@@ -20,10 +20,12 @@ python -m teamdefuse --sim --windowed --fast
 ```
 
 * **F1** lists the simulator keys. Hold **Left Ctrl** and press a letter to act as a player:
-  `L` solves the Lightboard, `K` turns the CAPTCHA key, `1`–`4` press the CAPTCHA buttons,
-  `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the finale,
-  `5`–`8` unplug or replug a board.
-* Type the password on the normal keyboard (default `KESTREL`) and press Enter.
+  `L` solves the Lightboard, `K` inserts/removes the CAPTCHA key, `1`–`4` press the CAPTCHA
+  buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
+  finale, `5`–`8` unplug or replug a board.
+* Type the password on the keyboard (default `KESTREL`) and press Enter. After that, type
+  the radio passcode on the numpad or number row (default `4719`) and press Enter.
+* The facilitator console shows the current answers.
 * **Ctrl+Shift+M** opens the facilitator console. **Ctrl+Shift+Enter** starts the game or
   skips the intro.
 
@@ -52,14 +54,28 @@ python -m teamdefuse --sim --windowed --fast
 2. **STANDBY** shows a pre-flight check for the facilitator: board links, cartridge bays empty,
    and a DO NOT PUSH test. Start the game from the console with `S`.
 3. **INTRO** plays the AI briefing, then the clock starts. Password and Lightboard are enabled.
-4. **Password solved:** the compartment latch releases, CAPTCHA and Radio become active, and
-   Simon is scheduled `simon.auto_trigger_after` seconds later.
+   Every clue lives in the **operator manual**: the screen shows status (timer, subsystems,
+   bays) and what the team types or answers, never solving help (no lengths, letter
+   feedback or progress bars).
+4. **Password solved:** the compartment latch releases and Simon is scheduled
+   `simon.auto_trigger_after` seconds later.
+   * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
+     the passcode (`radio.code`) into the numpad. The screen has an entry like the password's.
+     The code is sent to the Teensy at every ARM (`CMD:CODE:<digits>`).
+   * **CAPTCHA** starts when its key is inserted. The questions and coloured answers are on
+     screen; each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from
+     the Lightboard.
+   * When both are live, whichever the team touched last has the console.
 5. **Simon (self-destruct):**
-   * **DO NOT PUSH** before Simon has run: forfeit, full run now, and a short repeat comes back
-     at the scheduled time.
+   * **DO NOT PUSH** before Simon has run: forfeit, full run now, and a shorter punishment
+     run comes back at the scheduled time.
    * **Timer fires first:** full run with no forfeit and the "praise" line.
    * **Pressed after Simon has run:** forfeit and another short run.
-   * Pressing during a run only gets a sarcastic line.
+   * **During Simon, DO NOT PUSH is part of the sequence:** a step where every lamp lights
+     steadily means "press DO NOT PUSH". Pressing it on any other step is a strike. No forfeit.
+   * **Simon pauses every other puzzle:** their boards are disabled (Lightboard goes dark;
+     switches flipped meanwhile don't count), typing and CAPTCHA buttons are ignored, hints
+     stay silent. The countdown keeps running.
    * An offline Simon board is skipped, and `simon.timeout` auto-completes a run, so it can
      never stall.
 6. **Solving** Lightboard, Radio or CAPTCHA ejects a cartridge (`CMD:EJECT`, or the Q's own
@@ -71,7 +87,9 @@ python -m teamdefuse --sim --windowed --fast
 
 **AI behaviour:**
 * **Hints:** each active module escalates through hint 1/2/3 after 90/180/300 s without
-  progress. A `PROG:` report resets that module's clock. There is a global cooldown between
+  progress, pointing the team back to the relevant part of the manual. A `PROG:` report
+  resets that module's clock; time spent in Simon doesn't count. CAPTCHA's clock starts when
+  the password opens the compartment, even before the key goes in. Global cooldown between
   hints.
 * **Instability:** rises at `ai.instability_tiers`. Glitches get heavier, tier-1/2 voice
   variants take over, and red herrings start.

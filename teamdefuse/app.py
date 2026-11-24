@@ -161,6 +161,17 @@ class App:
                 if entry:
                     entry[1](self.bus, self.hw, g)
                 return
+        # After the password, the numpad (or number row) feeds the radio passcode.
+        # Digits are taken from KEYDOWN so they work with NumLock on or off.
+        if g.radio_active():
+            name = pygame.key.name(ev.key).strip("[]")
+            if len(name) == 1 and name.isdigit():
+                g.radio_text(name)
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                g.radio_submit()
+            elif ev.key == pygame.K_BACKSPACE:
+                g.radio_backspace()
+            return
         if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             g.password_submit()
         elif ev.key == pygame.K_BACKSPACE:

@@ -108,7 +108,7 @@ def test_password_wrong_then_right(rig):
     assert g.modules["PASSWORD"].state == ModState.SOLVED
     assert not rig.hw.compartment_locked
     assert g.modules["RADIO"].state == ModState.ACTIVE and rig.bus.mods["RADIO"].enabled
-    assert g.modules["CAPTCHA"].state == ModState.ACTIVE
+    assert g.modules["CAPTCHA"].state == ModState.LOCKED      # waits for the key
     assert g.simon_due == pytest.approx(g.t + g.simon_delay, abs=0.2)
 
 
@@ -355,3 +355,85 @@ def test_protocol_parse():
     assert protocol.parse("") is None
     assert protocol.cmd("start", "FULL").encode() == b"CMD:START:FULL\n"
     assert str(protocol.parse("id:simon:1.2")) == "ID:simon:1.2"
+
+
+# ------------------------------------------------------------------ manual-driven flow
+def test_captcha_starts_only_when_key_inserted_after_password(rig):
+    g = rig.to_running()
+    rig.hw.toggle_key()                            # key can't be reached before the password
+    rig.tick(0.1)
+    assert g.modules["CAPTCHA"].state == ModState.LOCKED
+    rig.hw.toggle_key()                            # key out again
+    rig.tick(0.1)
+    rig.solve_password()
+    assert g.modules["CAPTCHA"].state == ModState.LOCKED
+    rig.hw.toggle_key()
+    rig.tick(0.1)
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE
+    assert "captcha_key_on" in rig.ann.said
+
+
+def test_radio_passcode_entered_on_numpad(rig):
+    g = rig.to_running()
+    assert not g.radio_active()                    # not before the password
+    assert f"CMD:CODE:{g.radio.answer}" in rig.bus.mods["RADIO"].sent   # Teensy told the code
+    rig.solve_password()
+    assert g.radio_active()
+    g.radio_text("12AB")                           # digits only
+    assert g.radio.buffer == "12"
+    g.radio_submit()
+    assert "radio_wrong" in rig.ann.said
+    rig.tick(2)
+    g.radio_text(g.radio.answer)
+    g.radio_submit()
+    assert g.modules["RADIO"].state == ModState.SOLVED
+    assert "CMD:EJECT" in rig.bus.mods["RADIO"].sent
+
+
+def test_simon_pauses_other_puzzles_but_not_the_clock(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.toggle_key()
+    rig.tick(0.1)
+    for n in ("LIGHTBOARD", "RADIO"):
+        rig.bus.mods[n].sent.clear()
+    g.force_simon()
+    assert rig.bus.mods["LIGHTBOARD"].sent[-1] == "DISABLE"
+    assert rig.bus.mods["RADIO"].sent[-1] == "DISABLE"
+    g.radio_text("1")
+    rig.hw.button(1)
+    rig.bus.inject("LIGHTBOARD", "STRIKE")
+    t0, rem0 = g.t, g.remaining
+    rig.tick(5)
+    assert g.radio.buffer == "" and g.captcha.index == 0 and g.strikes == 0
+    assert g.t > t0 and g.remaining < rem0         # countdown keeps running
+    rig.bus.inject("SIMON", "SOLVED")
+    rig.tick(0.1)
+    assert rig.bus.mods["LIGHTBOARD"].sent[-1] == "ENABLE"
+    assert rig.bus.mods["RADIO"].sent[-1] == "ENABLE"
+    g.radio_text("1")
+    assert g.radio.buffer == "1"
+
+
+def test_do_not_push_during_simon_is_a_sequence_input(rig):
+    g = rig.to_running()
+    g.do_not_push()                                # early press: forfeit + Simon now
+    assert g.penalty == g.simon_forfeit and g.simon_repeat_pending
+    rig.bus.mods["SIMON"].sent.clear()
+    g.do_not_push()                                # mid-Simon: forwarded, no forfeit
+    assert rig.bus.mods["SIMON"].sent == ["CMD:DNP"]
+    assert g.penalty == g.simon_forfeit
+    assert g.dnp_presses == 2
+
+
+def test_hint_clock_ignores_time_spent_in_simon():
+    r = Rig(hints={"tiers": [30, 60, 90], "cooldown": 1})
+    g = r.to_running()
+    r.tick(20)
+    g.force_simon()
+    r.tick(40)                                     # 60 s since start, 40 of it in Simon
+    r.bus.inject("SIMON", "SOLVED")
+    r.tick(5)
+    assert not any(s.startswith("hint_") for s in r.ann.said)
+    r.tick(10)
+    assert any(s.startswith("hint_") for s in r.ann.said)

@@ -11,7 +11,9 @@ Uno Q link protocol, drivers, and the puzzle logic.
 | `teamdefuse_q_io/` | – | runs on the Uno Q's own STM32, not a Nano (see the main README) |
 
 The Radio module (Teensy 4.1) isn't written yet. It will use the same library, since the
-`td_core` part is plain C++.
+`td_core` part is plain C++. The passcode itself is checked on the Uno Q (typed on the
+numpad); the Teensy only needs to broadcast the Morse for the code it receives in
+`CMD:CODE:<digits>`, and report `PROG` when a signal is locked.
 
 ## Layout
 
@@ -88,17 +90,22 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   a button lights, the player holding the other copy of that symbol must press theirs.
   Pressing the lit button itself is a strike. `SYMBOL_OF` in `config.h` is checked at boot;
   if it breaks the rule, the board reports `STATE:FAULT` and won't start.
+* **DO NOT PUSH steps:** some steps light every lamp, steadily. The answer is the DO NOT
+  PUSH button (wired to the Uno Q, which forwards it as `CMD:DNP`). Pressing it on a normal
+  step, or a button on a DNP step, is a strike (`STRIKE:WRONG_BUTTON:24` for the button). A
+  DNP step is never first and never twice in a row; how many per run is set by `DIFF`.
+  The error flash is a fast blink, so it can't be mistaken for a DNP cue.
 * **Rounds:** Classic Simon. Round *r* replays the first *r* steps, then the players
   reproduce them.
   * A wrong press is a strike: every lamp flashes, then the round replays.
   * 12 s with no press: the round replays, with no strike.
 * **`DIFF`** sets the speed and length:
 
-  | DIFF | Rounds (full / short) | Lamp on / gap |
-  |---|---|---|
-  | 1 | 6 / 3 | 700 / 300 ms |
-  | 2 | 8 / 4 | 550 / 220 ms |
-  | 3 | 10 / 5 | 430 / 170 ms |
+  | DIFF | Rounds (full / short) | Lamp on / gap | DNP steps (full / short) |
+  |---|---|---|---|
+  | 1 | 6 / 3 | 700 / 300 ms | 1 / 1 |
+  | 2 | 8 / 4 | 550 / 220 ms | 1 / 1 |
+  | 3 | 10 / 5 | 430 / 170 ms | 2 / 1 |
 
 * **Reports:** `PROG:<round>:<total>` after each completed round.
 * **Solved:** a chase-and-flash animation.
@@ -114,7 +121,10 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   `DIFF`). It is always solvable, and it is the only solution, so the clue stickers can
   point at exact switches. Set `RANDOM_PUZZLE` only if the clues don't depend on a fixed
   puzzle.
-* **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms.
+* **Paused by Simon:** the Uno Q sends `DISABLE`; lamps go dark and any flips made while
+  paused are ignored, so the board resumes exactly where it was on `ENABLE`.
+* **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms. This feeds the hint clock
+  and the facilitator console only; players never see it.
 * **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.
 
 ### Cut-the-wire (`WIRES`)

@@ -196,12 +196,12 @@ TEST(test_simon_full_run_solves) {
   bool sawLamp = false;
   for (uint8_t r = 1; r <= s.total(); r++) {
     run_until(s, SimonLogic::Phase::Showing, now);
-    if (r == 1) {  // first step's lamp is lit early in Showing
-      sawLamp = s.lamps(now + 10) == (1UL << s.step(0));
+    if (r == 1) {  // first step (never a DNP step) is lit early in Showing
+      sawLamp = s.step(0) != SimonLogic::DNP && s.lamps(now + 10) == (1UL << s.step(0));
     }
     run_until(s, SimonLogic::Phase::Input, now);
     for (uint8_t i = 0; i < r; i++) {
-      s.press(s.partner(s.step(i)), now);
+      s.press(s.expected(s.step(i)), now);
       now += 150;
     }
   }
@@ -229,6 +229,54 @@ TEST(test_simon_pressing_lit_button_is_a_strike) {
   CHECK(s.round() == 1);
   s.press(s.partner(s.step(0)), now);
   CHECK(drain(s.events()) == std::vector<std::string>{"PROG:1:4"});
+}
+
+TEST(test_simon_do_not_push_steps) {
+  SimonLogic s;
+  s.configure(SYMBOLS);
+  s.setDifficulty(3);
+  uint32_t now = 0;
+  s.start(false, 4242, now);
+  int dnp = -1, count = 0;
+  for (uint8_t i = 0; i < s.total(); i++)
+    if (s.step(i) == SimonLogic::DNP) {
+      if (dnp < 0) dnp = i;
+      count++;
+      CHECK(i > 0 && s.step(i - 1) != SimonLogic::DNP);
+    }
+  CHECK(count == 2);  // hard full run: two DO NOT PUSH steps
+  drain(s.events());
+  // Play correctly up to the round that first contains the DNP step.
+  for (uint8_t r = 1; r <= dnp + 1; r++) {
+    run_until(s, SimonLogic::Phase::Showing, now);
+    if (r == dnp + 1) {  // the DNP step lights every lamp, steadily
+      uint32_t t = now + dnp * s.stepMs() + 10;
+      CHECK(s.lamps(t) == SimonLogic::ALL && s.lamps(t + 200) == SimonLogic::ALL);
+    }
+    run_until(s, SimonLogic::Phase::Input, now);
+    for (uint8_t i = 0; i < r; i++) {
+      if (r == dnp + 1 && i == dnp) {
+        s.press(s.partner(0), now);  // a button instead of DO NOT PUSH: strike
+        CHECK(s.phase() == SimonLogic::Phase::Error);
+        break;
+      }
+      s.press(s.expected(s.step(i)), now);
+      now += 150;
+    }
+  }
+  auto ev = drain(s.events());
+  CHECK(has(ev, "STRIKE:WRONG_BUTTON:" + std::to_string(s.partner(0))));
+  run_until(s, SimonLogic::Phase::Input, now);  // round replays; now answer properly
+  for (uint8_t i = 0; i <= dnp; i++) {
+    s.press(s.expected(s.step(i)), now);
+    now += 150;
+  }
+  ev = drain(s.events());
+  CHECK(has(ev, "PROG:" + std::to_string(dnp + 1) + ":10"));
+  // DO NOT PUSH on a normal step is a strike
+  run_until(s, SimonLogic::Phase::Input, now);
+  s.press(SimonLogic::DNP, now);
+  CHECK(has(drain(s.events()), "STRIKE:WRONG_BUTTON:24"));
 }
 
 TEST(test_simon_presses_ignored_during_playback_and_timeout_replays) {
@@ -319,8 +367,24 @@ TEST(test_lightboard_switches_moved_before_enable_dont_count) {
   CHECK(lb.lamps(0) == 0);
   lb.enable(sol, 10);  // baseline taken now
   CHECK(!lb.solved());
-  lb.disable();
-  lb.enable(0, 20);  // re-enable keeps the baseline: flipping it back solves
+  lb.update(0, 15);  // flip it back while playing: solved
+  CHECK(lb.solved());
+}
+
+TEST(test_lightboard_flips_during_pause_are_ignored) {
+  LightboardLogic lb;
+  uint64_t a = LightboardLogic::toggle(1, 1), b = LightboardLogic::toggle(5, 4);
+  lb.setPuzzle(a | b, 0);
+  lb.arm();
+  lb.enable(0, 0);
+  lb.update(a, 400);  // half solved
+  uint64_t before = lb.current();
+  lb.disable();       // Simon starts: board paused, lamps dark
+  CHECK(lb.lamps(500) == 0);
+  lb.update(a | b, 600);  // someone flips the last switch during Simon
+  lb.enable(a | b, 900);  // resumed: that flip doesn't count
+  CHECK(!lb.solved() && lb.current() == before);
+  lb.update(a, 1300);  // flipping it back now completes the puzzle
   CHECK(lb.solved());
 }
 
@@ -420,11 +484,13 @@ int main() {
   RUN(test_simon_symbol_table_validation);
   RUN(test_simon_full_run_solves);
   RUN(test_simon_pressing_lit_button_is_a_strike);
+  RUN(test_simon_do_not_push_steps);
   RUN(test_simon_presses_ignored_during_playback_and_timeout_replays);
   RUN(test_simon_start_ignored_while_running_and_force_solve);
   RUN(test_lightboard_geometry);
   RUN(test_lightboard_solve_relative_to_any_switch_positions);
   RUN(test_lightboard_switches_moved_before_enable_dont_count);
+  RUN(test_lightboard_flips_during_pause_are_ignored);
   RUN(test_lightboard_progress_is_throttled);
   RUN(test_wires_unordered);
   RUN(test_wires_ordered_strike_but_still_solvable);

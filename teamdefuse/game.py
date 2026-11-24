@@ -21,7 +21,7 @@ from . import protocol
 from .bus import BusEvent, ModuleBus
 from .hardware import Hardware, HwEvent
 from .protocol import Message
-from .puzzles import CaptchaPuzzle, PasswordPuzzle
+from .puzzles import CaptchaPuzzle, CodeEntry
 
 log = logging.getLogger("game")
 
@@ -156,7 +156,10 @@ class Game:
         self.penalty = 0.0
         self.strikes = 0
         self.tier = 0
-        self.password = PasswordPuzzle.from_config(self.cfg)
+        self.password = CodeEntry.password(self.cfg)
+        self.radio = CodeEntry.radio(self.cfg)
+        self.captcha_available = False      # password solved: key can now be inserted
+        self.focus = "RADIO"                # which console has the screen when both are live
         self.captcha = CaptchaPuzzle.from_config(self.cfg)
         self.simon = SimonState.WAITING
         self.simon_mode = ""
@@ -221,6 +224,8 @@ class Game:
         diff = self.cfg.get_path(f"modules.{name}.difficulty")
         if diff:
             self._send(name, protocol.msg("DIFF", int(diff)))
+        if name == "RADIO":
+            self._send(name, protocol.cmd("CODE", self.radio.answer))
         self._send(name, protocol.ARM)
 
     def _set_phase(self, phase: Phase) -> None:
@@ -313,7 +318,9 @@ class Game:
             return
         best, best_stuck = None, -1.0
         for m in self.modules.values():
-            if m.state != ModState.ACTIVE or m.hints_given >= len(self.hint_tiers) or m.name == "SIMON":
+            waiting_key = m.name == "CAPTCHA" and self.captcha_available and m.state == ModState.LOCKED
+            if (m.state != ModState.ACTIVE and not waiting_key) or m.hints_given >= len(self.hint_tiers) \
+                    or m.name == "SIMON":
                 continue
             stuck = self.t - max(m.activated_at, m.last_progress)
             if stuck >= self.hint_tiers[m.hints_given] and stuck > best_stuck:
@@ -459,8 +466,11 @@ class Game:
         if name == "PASSWORD":
             self.hw.set_compartment_locked(False)
             self._say("password_granted", "high")
-            self._activate("CAPTCHA")
-            self._activate("RADIO")
+            self._activate("RADIO")          # passcode entry on the numpad starts now
+            self.captcha_available = True     # CAPTCHA starts when its key goes in
+            self.modules["CAPTCHA"].activated_at = self.modules["CAPTCHA"].last_progress = self.t
+            if self.captcha.key_on:
+                self._activate_captcha()
             if self.simon_due is None:
                 self.simon_due = self.t + self.simon_delay
         else:
@@ -487,7 +497,9 @@ class Game:
         if "SIMON" not in self.modules:
             return
         if self.simon == SimonState.ACTIVE:
-            self._say("do_not_push_again", "high")
+            # Part of the Simon sequence: the board judges it (right step or strike).
+            self._send("SIMON", protocol.cmd("DNP"))
+            self.ann.sfx("blip")
             return
         self.penalty += self.simon_forfeit
         self._log(f"DO NOT PUSH pressed (-{self.simon_forfeit:.0f}s)")
@@ -520,6 +532,7 @@ class Game:
         m.state = ModState.ACTIVE
         m.activated_at = m.last_progress = self.t
         self._log(f"Self-destruct sequence {mode.lower()} ({reason})")
+        self._pause_puzzles(True)
         self.ann.stop_voice()
         self._say(voice, "critical")
         self.ann.sfx("alarm")
@@ -534,6 +547,7 @@ class Game:
         m.state = ModState.SOLVED
         m.solved_at = self.t
         self._send("SIMON", protocol.DISABLE)
+        self._pause_puzzles(False)
         self._log("Self-destruct sequence aborted" + (" (forced)" if forced else ""))
         self.ann.sfx("solved")
         self._flash("SELF-DESTRUCT ABORTED", "ok", 3.0)
@@ -542,6 +556,24 @@ class Game:
         # (If the password isn't solved yet, simon_due is set when it is.)
         if self.simon_repeat_pending and self.simon_due is not None:
             self.simon_due = max(self.simon_due, self.t + 60)
+
+    @property
+    def simon_running(self) -> bool:
+        return self.simon == SimonState.ACTIVE
+
+    def _pause_puzzles(self, pause: bool) -> None:
+        """Simon freezes every other puzzle: boards are disabled, typing and CAPTCHA buttons
+        are ignored, hints stay silent. The countdown keeps running. On resume, hint clocks
+        are shifted so Simon time doesn't count as 'stuck'."""
+        for m in self.modules.values():
+            if m.name == "SIMON" or m.state != ModState.ACTIVE:
+                continue
+            if not m.local:
+                self._send(m.name, protocol.DISABLE if pause else protocol.ENABLE)
+            if not pause:
+                m.last_progress += self.t - self.simon_started
+        if not pause:
+            self.last_hint_t = self.t
 
     # =================================================================== slots
     def _slot_changed(self, i: int, inserted: bool) -> None:
@@ -606,8 +638,11 @@ class Game:
         if m.state == ModState.SOLVED:
             self._send(m.name, protocol.cmd("SOLVE"))
         elif m.state == ModState.ACTIVE:
-            self._send(m.name, protocol.ENABLE)
-            if m.name == "SIMON" and self.simon == SimonState.ACTIVE:
+            if self.simon_running and m.name != "SIMON":
+                self._send(m.name, protocol.DISABLE)      # paused by Simon
+            else:
+                self._send(m.name, protocol.ENABLE)
+            if m.name == "SIMON" and self.simon_running:
                 self._send(m.name, protocol.cmd("START", self.simon_mode))
         else:
             self._send(m.name, protocol.DISABLE)
@@ -638,7 +673,7 @@ class Game:
             else:
                 log.warning("%s reported SOLVED while %s – ignored", m.name, m.state.value)
         elif k == "STRIKE":
-            if m.state != ModState.ACTIVE:
+            if m.state != ModState.ACTIVE or (self.simon_running and m.name != "SIMON"):
                 return
             if m.name == "WIRES" and self.wrong_cut == "lose":
                 self._lose("Wrong wire severed")
@@ -652,16 +687,30 @@ class Game:
             self._slot_changed(ev.a, bool(ev.b))
         elif ev.kind == "captcha_key":
             self.captcha.key_on = bool(ev.a)
-            if self.phase in IN_GAME and self.modules["CAPTCHA"].state == ModState.ACTIVE:
+            if self.phase not in IN_GAME:
+                return
+            m = self.modules["CAPTCHA"]
+            if self.captcha.key_on and self.captcha_available and m.state == ModState.LOCKED:
+                self._activate_captcha()
+            elif m.state == ModState.ACTIVE:
                 self.ann.sfx("key")
                 if self.captcha.key_on:
-                    self._say("captcha_key_on", "normal")
+                    self.focus = "CAPTCHA"
         elif ev.kind == "captcha_button":
             self.captcha_press(ev.a)
 
+    def _activate_captcha(self) -> None:
+        self._activate("CAPTCHA")
+        self._log("Identity verification key inserted")
+        self.focus = "CAPTCHA"
+        self.ann.sfx("key")
+        if not self.simon_running:
+            self._say("captcha_key_on", "normal")
+
     def captcha_press(self, button: int) -> None:
-        if self.phase not in IN_GAME or self.paused or self.modules["CAPTCHA"].state != ModState.ACTIVE:
+        if self.phase not in IN_GAME or self.inputs_frozen or self.modules["CAPTCHA"].state != ModState.ACTIVE:
             return
+        self.focus = "CAPTCHA"
         res = self.captcha.press(button)
         if res is None:
             return
@@ -680,10 +729,19 @@ class Game:
                 self._flash("VERIFIED", "ok", 1.2)
                 self._say("captcha_correct", "low")
 
-    # Keyboard -> password (the UI decides when the password console has focus)
+    # ---------------------------------------------------------------- code entry
+    # Password (keyboard) before the compartment opens, radio passcode (numpad) after.
+    @property
+    def inputs_frozen(self) -> bool:
+        return self.paused or self.simon_running
+
     def password_active(self) -> bool:
-        return self.phase == Phase.RUNNING and not self.paused and \
+        return self.phase == Phase.RUNNING and not self.inputs_frozen and \
             self.modules["PASSWORD"].state == ModState.ACTIVE
+
+    def radio_active(self) -> bool:
+        m = self.modules.get("RADIO")
+        return m is not None and self.phase in IN_GAME and not self.inputs_frozen and m.state == ModState.ACTIVE
 
     def password_text(self, text: str) -> None:
         if self.password_active() and self.password.type_text(text, self.now):
@@ -700,10 +758,33 @@ class Game:
         if res is True:
             self._module_solved("PASSWORD")
         elif res is False:
-            self.ann.sfx("error")
-            self._flash("ACCESS DENIED", "alert", self.password.lockout)
-            n = self.password.attempts
-            self._say("password_wrong_many" if n >= 5 and n % 3 == 2 else "password_wrong", "low")
+            self._denied(self.password, "ACCESS DENIED", "password_wrong")
+
+    def radio_text(self, digits: str) -> None:
+        if self.radio_active() and self.radio.type_text(digits, self.now):
+            self.focus = "RADIO"
+            self.ann.sfx("key")
+
+    def radio_backspace(self) -> None:
+        if self.radio_active() and self.radio.backspace(self.now):
+            self.focus = "RADIO"
+            self.ann.sfx("key")
+
+    def radio_submit(self) -> None:
+        if not self.radio_active():
+            return
+        self.focus = "RADIO"
+        res = self.radio.submit(self.now)
+        if res is True:
+            self._module_solved("RADIO")
+        elif res is False:
+            self._denied(self.radio, "KEY REJECTED", "radio_wrong")
+
+    def _denied(self, entry: CodeEntry, banner: str, trigger: str) -> None:
+        self.ann.sfx("error")
+        self._flash(banner, "alert", entry.lockout)
+        n = entry.attempts
+        self._say(f"{trigger}_many" if n >= 5 and n % 3 == 2 else trigger, "low")
 
     # ================================================================ facilitator
     def force_solve(self, name: str) -> None:
@@ -727,6 +808,8 @@ class Game:
             self.password.force_solve()
         if name == "CAPTCHA":
             self.captcha.force_solve()
+        if name == "RADIO":
+            self.radio.force_solve()
         self._module_solved(name, forced=True)
 
     def force_finale(self) -> None:
@@ -808,6 +891,9 @@ class Game:
                 self.captcha.index += 1
         if self.modules["PASSWORD"].state == ModState.SOLVED:
             self.password.force_solve()
+            self.captcha_available = True
+        if "RADIO" in self.modules and self.modules["RADIO"].state == ModState.SOLVED:
+            self.radio.force_solve()
         self.simon = SimonState(snap.get("simon", "WAITING"))
         self.simon_runs = int(snap.get("simon_runs", 0))
         self.simon_repeat_pending = bool(snap.get("simon_repeat_pending", False))

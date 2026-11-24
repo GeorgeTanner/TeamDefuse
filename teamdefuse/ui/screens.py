@@ -252,12 +252,19 @@ class Renderer:
         self.draw_bays(surf, game, now, pygame.Rect(12, 322, 300, 78))
         self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
         console = pygame.Rect(326, 178, 622, 222)
-        if game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on:
+        # One console at a time. After the password, the radio keypad and the CAPTCHA
+        # terminal can both be live: whichever the team touched last has the screen.
+        radio = game.modules.get("RADIO")
+        radio_live = radio is not None and radio.state == ModState.ACTIVE
+        captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on
+        if captcha_live and (game.focus == "CAPTCHA" or not radio_live):
             self.draw_captcha(surf, game, now, console)
+        elif radio_live:
+            self.draw_code_entry(surf, now, console, game.radio, "SIGNAL DECRYPTION", "KEY REJECTED")
         elif game.modules["PASSWORD"].state == ModState.ACTIVE:
-            self.draw_password(surf, game, now, console)
+            self.draw_code_entry(surf, now, console, game.password, "ACCESS CONTROL", "ACCESS DENIED")
         else:
-            self.draw_directives(surf, game, now, console)
+            self.draw_idle(surf, now, console)
         self.draw_transcript(surf, audio, now, pygame.Rect(12, 414, 936, 114))
 
     def draw_subsystems(self, surf, game: Game, now: float, r: pygame.Rect):
@@ -281,9 +288,6 @@ class Renderer:
             self.t(surf, tag, (r.right - 14, y), 20, col, "topright")
             if not m.ok:
                 self.t(surf, "NO LINK", (r.right - 100, y + 2), 16, th.alert, "topright", glow=False)
-            done, total = m.progress
-            if total and m.state == ModState.ACTIVE:
-                self.bar(surf, (r.left + 14, y + 24, r.width - 28, 8), done / total, th.dim, 16)
             y += 40
 
     def draw_bays(self, surf, game: Game, now: float, r: pygame.Rect):
@@ -324,29 +328,23 @@ class Renderer:
         else:
             self.t(surf, "DEVICE ARMED", (r.centerx, r.centery), 56, col, "center")
 
-    def draw_password(self, surf, game: Game, now: float, r: pygame.Rect):
+    def draw_code_entry(self, surf, now: float, r: pygame.Rect, entry, title: str, denied_text: str):
+        """Password and radio passcode. Shows only what was typed: every clue is in the
+        operator manual, so the screen gives no length or letter feedback."""
         th = self.th
-        pw = game.password
-        denied = now < pw.denied_until
-        self.box(surf, r, th.alert if denied else None, title="ACCESS CONTROL")
-        self.t(surf, pw.prompt, (r.left + 24, r.top + 24), 28, th.fg)
+        denied = now < entry.denied_until
+        self.box(surf, r, th.alert if denied else None, title=title)
+        self.t(surf, entry.prompt, (r.left + 24, r.top + 24), 28, th.fg)
         field = pygame.Rect(r.left + 24, r.top + 74, r.width - 48, 64)
         pygame.draw.rect(surf, th.alert if denied else th.dim, field, 2)
         if denied:
             if self.blink(now, 3):
-                self.t(surf, "ACCESS DENIED", field.center, 48, th.alert, "center")
+                self.t(surf, denied_text, field.center, 48, th.alert, "center")
         else:
-            if pw.show_length:
-                n = max(pw.target_len, len(pw.buffer.replace(" ", "")))
-                chars = list(pw.buffer.replace(" ", "")) + ["_"] * (n - len(pw.buffer.replace(" ", "")))
-                s = " ".join(chars[:n])
-            else:
-                s = pw.buffer + ("_" if self.blink(now, 2) else " ")
+            s = entry.buffer + ("_" if self.blink(now, 2) else " ")
             self.t(surf, s, (field.left + 16, field.centery), 46, th.hi, "midleft")
-        if pw.feedback:
-            self.t(surf, "LAST MATCH:  " + " ".join(pw.feedback), (r.left + 24, r.top + 150), 24, th.warn)
-        self.t(surf, f"ATTEMPTS LOGGED: {pw.attempts}", (r.left + 24, r.bottom - 12), 20, th.dim, "bottomleft", glow=False)
-        self.t(surf, "[ENTER] SUBMIT   [BKSP] CORRECT", (r.right - 24, r.bottom - 12), 20, th.dim, "bottomright", glow=False)
+        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, r.bottom - 12), 20, th.dim,
+               "bottomleft", glow=False)
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
         th = self.th
@@ -372,29 +370,12 @@ class Renderer:
         if cp.revealed:
             self.t(surf, "DECRYPTED: " + "  |  ".join(cp.revealed), (r.left + 24, r.bottom - 10), 18, th.warn, "bottomleft", glow=False)
 
-    def draw_directives(self, surf, game: Game, now: float, r: pygame.Rect):
+    def draw_idle(self, surf, now: float, r: pygame.Rect):
         th = self.th
-        self.box(surf, r, title="PRIORITY DIRECTIVES")
-        items = []
-        for name, text in (("LIGHTBOARD", "STABILISE POWER GRID"), ("RADIO", "DECRYPT INBOUND SIGNAL"),
-                           ("CAPTCHA", "VERIFY CREW IDENTITY")):
-            m = game.modules.get(name)
-            if m:
-                items.append((text, m.state == ModState.SOLVED, m.state == ModState.LOCKED))
-        n = sum(game.slot_locked)
-        items.append((f"SEAT CARTRIDGES  {n}/{game.slot_count}", n >= game.slot_count, False))
-        y = r.top + 22
-        for text, done, locked in items:
-            mark = "[X]" if done else "[ ]"
-            col = th.dim if done else (th.faint if locked else th.fg)
-            self.t(surf, f"{mark}  {text}", (r.left + 24, y), 28, col)
-            if done:
-                fw = th.font(28).size(f"{mark}  {text}")[0]
-                pygame.draw.line(surf, th.dim, (r.left + 70, y + 16), (r.left + 26 + fw, y + 16), 2)
-            y += 36
-        if game.captcha.revealed:
-            self.t(surf, "SWITCHBOARD KEY: " + "  |  ".join(game.captcha.revealed), (r.left + 24, r.bottom - 10),
-                   18, th.warn, "bottomleft", glow=False)
+        self.box(surf, r, title="TERMINAL")
+        if self.blink(now, 0.8):
+            self.t(surf, "AWAITING INPUT", (r.centerx, r.centery - 14), 40, th.dim, "center")
+        self.t(surf, "REFER TO OPERATOR MANUAL", (r.centerx, r.centery + 30), 22, th.faint, "center", glow=False)
 
     def draw_transcript(self, surf, audio, now: float, r: pygame.Rect):
         th = self.th
@@ -431,7 +412,7 @@ class Renderer:
         self.t(surf, "SELF-DESTRUCT SEQUENCE", (W // 2, 46), 64, th.alert, "midtop")
         self.t(surf, "ENGAGED" if self.blink(now, 1.5) else "", (W // 2, 112), 64, th.hi, "midtop")
         mode = "ABBREVIATED " if game.simon_mode == "SHORT" else ""
-        self.t(surf, f"{mode}ALL HANDS  //  MATCH YOUR SYMBOL", (W // 2, 196), 30, th.warn, "midtop")
+        self.t(surf, f"{mode}CONTAINMENT BREACH IMMINENT", (W // 2, 196), 30, th.warn, "midtop")
         done, total = game.simon_progress
         self.bar(surf, (130, 250, 700, 30), done / total if total else 0, th.alert, 24)
         self.t(surf, f"ABORT CODES ACCEPTED  {done}/{total or '?'}", (W // 2, 290), 24, th.fg, "midtop")
@@ -445,13 +426,10 @@ class Renderer:
         self.header(surf, game, now, alert=True)
         self.hazard(surf, (0, 31, W, 12), th.warn, now * 0.6)
         self.t(surf, "MANUAL OVERRIDE AUTHORISED", (W // 2, 58), 44, th.warn, "midtop")
-        self.t(surf, "SEVER THE CORRECT CONTROL LINES  //  ALL CREW", (W // 2, 106), 26, th.fg, "midtop")
+        self.t(surf, "REFER TO OPERATOR MANUAL", (W // 2, 106), 26, th.fg, "midtop")
         self.draw_timer(surf, game, now, pygame.Rect(180, 148, 600, 170), big=132)
         m = game.modules.get("WIRES")
-        if m and m.progress[1]:
-            self.bar(surf, (180, 334, 600, 22), m.progress[0] / m.progress[1], th.warn, 30)
-            self.t(surf, f"LINES CLEARED {m.progress[0]}/{m.progress[1]}", (W // 2, 360), 22, th.fg, "midtop")
-        elif m and not m.online:
+        if m and not m.online:
             self.t(surf, "OVERRIDE PANEL: NO LINK", (W // 2, 340), 22, th.alert, "midtop")
         self.hazard(surf, (0, 394, W, 10), th.warn, -now * 0.6)
         self.draw_transcript(surf, audio, now, pygame.Rect(12, 414, 936, 114))

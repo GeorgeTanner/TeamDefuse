@@ -45,7 +45,7 @@ def main() -> None:
     g.password_text("KES", ); run(0.5); shot("05_password_typing")
     g.password.buffer = ""; g.password_text("FALCON"); g.password_submit(); run(0.3); shot("06_access_denied")
     run(2); g.password_text("KESTREL"); g.password_submit(); run(1.0); shot("07_granted_flash")
-    run(3); shot("08_directives")
+    g.radio_text("47"); run(0.6); shot("08_radio_entry")
     hw.toggle_key(); run(0.5); hw.button(1); run(1.6); shot("09_captcha")
     hw.button(0); run(0.5); hw.button(2); run(0.5)   # q2 wrong then right
     hw.button(2); run(0.5)                           # q3 solved
@@ -55,7 +55,7 @@ def main() -> None:
     bus.inject("SIMON", "SOLVED"); run(1)
     g.t = 1500; g.tier = 1; run(1); shot("12_unstable")
     if g.simon.value == "ACTIVE": bus.inject("SIMON", "SOLVED"); run(1)
-    bus.inject("RADIO", "SOLVED"); run(1); hw.insert_next(); run(1.5)
+    g.radio.buffer = ""; g.radio_text(g.radio.answer); g.radio_submit(); run(1); hw.insert_next(); run(1.5)
     assert g.phase.value == "FINALE", g.phase
     bus.inject("WIRES", "PROG:3:8"); bus.inject("WIRES", "STRIKE:X"); run(3); shot("13_finale")
     app.fac.toggle(); run(0.2); shot("14_facilitator")

@@ -3,7 +3,8 @@
 // Logic: libraries/TeamDefuse/src/td_core/SimonLogic.h (unit-tested on a laptop).
 //
 // From the Uno Q: ARM -> ENABLE -> CMD:START:FULL | CMD:START:SHORT  (DIFF:1..3 sets speed/length)
-// Reports:        PROG:round:total, STRIKE:WRONG_BUTTON:<button>, SOLVED
+//                 CMD:DNP = the DO NOT PUSH button was pressed (a step where every lamp lights)
+// Reports:        PROG:round:total, STRIKE:WRONG_BUTTON:<button, 24 = DO NOT PUSH>, SOLVED
 // Bench commands (type in Serial Monitor, 115200, newline): ARM, ENABLE, CMD:START:FULL,
 //   CMD:TEST (lamp chase), CMD:DEBUG:1 (log every button press as LOG:BTN:<n>)
 #include "config.h"
@@ -36,6 +37,8 @@ struct Handler : LinkHandler {
       if (!qlink.enabled() || !tableOk || simon.running()) return;
       qlink.restart();  // Simon can run again after a SOLVED (short repeat)
       simon.start(!strcmp(arg, "SHORT"), entropySeed(), now);
+    } else if (!strcmp(name, "DNP")) {  // DO NOT PUSH pressed (it's wired to the Uno Q)
+      if (qlink.enabled()) simon.press(SimonLogic::DNP, now);
     } else if (!strcmp(name, "SOLVE")) {
       simon.forceSolve(now);
     } else if (!strcmp(name, "TEST")) {

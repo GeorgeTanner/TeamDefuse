@@ -8,6 +8,11 @@
 // Classic Simon rounds: round r shows the first r steps of the sequence, players
 // reproduce them (by partner), the sequence grows until `total` rounds are done.
 // Wrong press -> strike, error flash, replay the round. No press for a while -> replay.
+//
+// DO NOT PUSH steps: some steps light EVERY lamp (steady, for one step). The correct
+// response is the DO NOT PUSH button (press(DNP), sent by the Uno Q as CMD:DNP).
+// Pressing DO NOT PUSH on a normal step, or a button on a DNP step, is a strike.
+// The error flash is a fast blink, so it can't be confused with a steady DNP cue.
 #pragma once
 #include "Core.h"
 
@@ -20,6 +25,7 @@ class SimonLogic {
   static const uint8_t SYMBOLS = 12;
   static const uint8_t MAX_ROUNDS = 16;
   static const uint32_t ALL = (1UL << N) - 1;
+  static const uint8_t DNP = N;  // the DO NOT PUSH button as a sequence step / input
 
   // Fixed timings (ms)
   static const uint16_t LEADIN_MS = 900;
@@ -34,6 +40,7 @@ class SimonLogic {
   struct Level {
     uint16_t onMs, gapMs;
     uint8_t roundsFull, roundsShort;
+    uint8_t dnpFull, dnpShort;  // DO NOT PUSH steps in the sequence
   };
 
   // Returns 0 if the symbol table is valid, otherwise 1 + the first offending button.
@@ -58,9 +65,9 @@ class SimonLogic {
 
   void setDifficulty(int d) {
     static const Level levels[3] = {
-        {700, 300, 6, 3},  // 1 easy
-        {550, 220, 8, 4},  // 2 normal
-        {430, 170, 10, 5}, // 3 hard
+        {700, 300, 6, 3, 1, 1},   // 1 easy
+        {550, 220, 8, 4, 1, 1},   // 2 normal
+        {430, 170, 10, 5, 2, 1},  // 3 hard
     };
     level_ = levels[d < 1 ? 0 : d > 3 ? 2 : d - 1];
   }
@@ -86,6 +93,14 @@ class SimonLogic {
       while (x == seq_[i - 1]);
       seq_[i] = x;
     }
+    // DO NOT PUSH steps: never first, never two in a row.
+    uint8_t want = shortMode ? level_.dnpShort : level_.dnpFull, placed = 0;
+    for (uint8_t tries = 0; placed < want && total_ > 2 && tries < 50; tries++) {
+      uint8_t p = 1 + (uint8_t)rng_.below(total_ - 1);
+      if (seq_[p] == DNP || seq_[p - 1] == DNP || (p + 1 < total_ && seq_[p + 1] == DNP)) continue;
+      seq_[p] = DNP;
+      placed++;
+    }
     round_ = 1;
     idx_ = 0;
     events_.push(Ev::Progress, 0, total_);
@@ -96,14 +111,14 @@ class SimonLogic {
     if (running() && phase_ != Phase::SolvedAnim) solve(now);
   }
 
-  // Call with each debounced press edge.
+  // Call with each debounced press edge (0..23), or DNP for the DO NOT PUSH button.
   void press(uint8_t b, uint32_t now) {
-    if (b >= N) return;
+    if (b > DNP) return;
     if (phase_ != Phase::Input) return;  // presses during playback/pauses are ignored
     lastPress_ = now;
     flashBtn_ = b;
-    flashUntil_ = now + FLASH_MS;
-    if (b == partner_[seq_[idx_]]) {
+    flashUntil_ = b == DNP ? now : now + FLASH_MS;  // DNP has no lamp of its own
+    if (b == expected(seq_[idx_])) {
       if (++idx_ >= round_) {
         events_.push(Ev::Progress, round_, total_);
         if (round_ >= total_) {
@@ -155,7 +170,7 @@ class SimonLogic {
     switch (phase_) {
       case Phase::Showing: {
         uint32_t step = el / stepMs();
-        if (step < round_ && el % stepMs() < level_.onMs) return 1UL << seq_[step];
+        if (step < round_ && el % stepMs() < level_.onMs) return seq_[step] == DNP ? ALL : 1UL << seq_[step];
         return 0;
       }
       case Phase::Input:
@@ -177,6 +192,8 @@ class SimonLogic {
   uint8_t round() const { return round_; }
   uint8_t total() const { return total_; }
   uint8_t partner(uint8_t b) const { return partner_[b]; }
+  // What the team must press for a given step.
+  uint8_t expected(uint8_t step) const { return step == DNP ? DNP : partner_[step]; }
   uint8_t step(uint8_t i) const { return seq_[i]; }
   const Level& level() const { return level_; }
   uint32_t stepMs() const { return (uint32_t)level_.onMs + level_.gapMs; }
@@ -191,7 +208,7 @@ class SimonLogic {
     enter(Phase::SolvedAnim, now);
   }
 
-  Level level_ = {550, 220, 8, 4};
+  Level level_ = {550, 220, 8, 4, 1, 1};
   Phase phase_ = Phase::Idle;
   bool configured_ = false;
   uint8_t partner_[N];

@@ -12,6 +12,10 @@
 // A puzzle is defined by the set of toggles the players must flip (`solution`), so it is
 // always solvable: start = target XOR effect(solution). The 2x2 toggle map is injective
 // (the corner lamp has exactly one toggle), so that solution is also the only one.
+//
+// Pause (DISABLE mid-game, e.g. while Simon runs): lamps go dark and flips made while
+// paused are ignored: on re-enable the baseline absorbs them, so the board resumes exactly
+// where it was.
 #pragma once
 #include "Core.h"
 
@@ -58,25 +62,35 @@ class LightboardLogic {
 
   void arm() {
     phase_ = Phase::Off;
-    enabled_ = baselineSet_ = false;
+    enabled_ = baselineSet_ = paused_ = false;
     lastSent_ = -1;
     events_.clear();
   }
 
   void enable(uint64_t switches, uint32_t now) {
-    enabled_ = true;
+    switches &= toggleMask();
     if (phase_ == Phase::Off) {
       if (!baselineSet_) {
-        baseline_ = switches & toggleMask();
+        baseline_ = switches;
         baselineSet_ = true;
       }
       start_ = target_ ^ effect(solution_);
       phase_ = Phase::Playing;
+    } else if (paused_) {
+      baseline_ ^= switches ^ pausedAt_;  // ignore flips made while paused
     }
+    paused_ = false;
+    enabled_ = true;
     update(switches, now);
   }
 
-  void disable() { enabled_ = false; }
+  void disable() {
+    if (enabled_ && phase_ == Phase::Playing) {
+      paused_ = true;
+      pausedAt_ = switches_;
+    }
+    enabled_ = false;
+  }
 
   void update(uint64_t switches, uint32_t now) {
     switches_ = switches & toggleMask();
@@ -127,8 +141,8 @@ class LightboardLogic {
   }
 
   Phase phase_ = Phase::Off;
-  bool enabled_ = false, baselineSet_ = false;
-  uint64_t solution_ = 0, target_ = 0, start_ = 0, baseline_ = 0, switches_ = 0, current_ = 0;
+  bool enabled_ = false, baselineSet_ = false, paused_ = false;
+  uint64_t solution_ = 0, target_ = 0, start_ = 0, baseline_ = 0, switches_ = 0, current_ = 0, pausedAt_ = 0;
   int lastSent_ = -1;
   uint32_t lastSentAt_ = 0, since_ = 0;
   EventQueue<16> events_;

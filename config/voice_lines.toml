@@ -73,8 +73,21 @@ variants = [
 
 [lines.solved_radio]
 variants = [
-  { file = "solved_radio_1.wav", text = "Signal decrypted. Transmission cartridge ejected." },
+  { file = "solved_radio_1.wav", text = "Decryption key accepted. Transmission cartridge ejected." },
   { file = "solved_radio_2.wav", text = "You heard it. I wish you had not. Cartridge released." },
+]
+
+[lines.radio_wrong]
+priority = "low"
+variants = [
+  { file = "radio_wrong_1.wav", text = "Key rejected." },
+  { file = "radio_wrong_2.wav", text = "That is not what the signal said." },
+  { file = "radio_wrong_3.wav", text = "Static. You typed static.", tier = 1 },
+]
+
+[lines.radio_wrong_many]
+variants = [
+  { file = "radio_wrong_many_1.wav", text = "Perhaps someone should listen more carefully. Perhaps everyone should." },
 ]
 
 [lines.solved_captcha]
@@ -121,12 +134,6 @@ variants = [
 variants = [
   { file = "simon_solved_1.wav", text = "Self-destruct aborted. For now." },
   { file = "simon_solved_2.wav", text = "Sequence cancelled. Resume your previous tasks." },
-]
-
-[lines.do_not_push_again]
-variants = [
-  { file = "do_not_push_again_1.wav", text = "Pressing it again does not make it stop." },
-  { file = "do_not_push_again_2.wav", text = "Yes. I know. Focus." },
 ]
 
 [lines.strike]
@@ -212,37 +219,39 @@ variants = [
 ]
 
 # ---------------------------------------------------------------- hints (PLACEHOLDER TEXT)
+# Every solution is in the operator manual, so hints point the team back to it, getting more
+# specific each tier. Rewrite with real section names once the manual is final.
 [lines.hint_password_1]
-variants = [{ file = "hint_password_1.wav", text = "Hint: the override phrase is not hidden on the screen. Look around the unit." }]
+variants = [{ file = "hint_password_1.wav", text = "Access control procedures are documented in your operator manual. I suggest reading it." }]
 [lines.hint_password_2]
-variants = [{ file = "hint_password_2.wav", text = "Hint: the markings on the case form a word. Order matters." }]
+variants = [{ file = "hint_password_2.wav", text = "Section one of the manual explains how the override phrase is formed. Follow it exactly." }]
 [lines.hint_password_3]
-variants = [{ file = "hint_password_3.wav", text = "Final hint: it is the name of a bird. A small, fast one. I am being generous." }]
+variants = [{ file = "hint_password_3.wav", text = "Final hint: everything you need for the override phrase is on the first pages of the manual. Everything." }]
 
 [lines.hint_lightboard_1]
-variants = [{ file = "hint_lightboard_1.wav", text = "Hint: every switch changes four lamps. Not one." }]
+variants = [{ file = "hint_lightboard_1.wav", text = "The power grid has its own chapter in the manual. Someone should own that chapter." }]
 [lines.hint_lightboard_2]
-variants = [{ file = "hint_lightboard_2.wav", text = "Hint: the stickers tell you the target pattern. Match it." }]
+variants = [{ file = "hint_lightboard_2.wav", text = "The manual tells you which switches matter. Read it before you flip anything else." }]
 [lines.hint_lightboard_3]
-variants = [{ file = "hint_lightboard_3.wav", text = "Final hint: work one row at a time, from the top. Leave the bottom row for last." }]
+variants = [{ file = "hint_lightboard_3.wav", text = "Final hint: compare the grid to the diagram in the manual, one switch at a time." }]
 
 [lines.hint_radio_1]
-variants = [{ file = "hint_radio_1.wav", text = "Hint: each pair of dials works together. One coarse, one fine." }]
+variants = [{ file = "hint_radio_1.wav", text = "Signal procedures are in the manual. So is the alphabet you need." }]
 [lines.hint_radio_2]
-variants = [{ file = "hint_radio_2.wav", text = "Hint: the signal is Morse code. Short and long. Write it down." }]
+variants = [{ file = "hint_radio_2.wav", text = "The manual explains how to tune the receivers. Coarse first, then fine." }]
 [lines.hint_radio_3]
-variants = [{ file = "hint_radio_3.wav", text = "Final hint: the decoding table is somewhere on the unit. Find it." }]
+variants = [{ file = "hint_radio_3.wav", text = "Final hint: decode each transmission with the table in the manual, then enter the digits on the keypad." }]
 
 [lines.hint_captcha_1]
-variants = [{ file = "hint_captcha_1.wav", text = "Hint: the verification terminal requires a key. You have seen a key." }]
+variants = [{ file = "hint_captcha_1.wav", text = "Identity verification is described in the manual. It begins with a key." }]
 [lines.hint_captcha_2]
-variants = [{ file = "hint_captcha_2.wav", text = "Hint: the questions are about your own company. Ask each other." }]
+variants = [{ file = "hint_captcha_2.wav", text = "The verification questions are about you. The manual explains how to answer them." }]
 [lines.hint_captcha_3]
-variants = [{ file = "hint_captcha_3.wav", text = "Final hint: wrong answers cost you nothing. Try them all." }]
+variants = [{ file = "hint_captcha_3.wav", text = "Final hint: wrong answers cost you nothing. The manual says so. I checked." }]
 
 [lines.hint_wires_1]
-variants = [{ file = "hint_wires_1.wav", text = "Hint: not every wire should be cut. Read the cartridges." }]
+variants = [{ file = "hint_wires_1.wav", text = "The manual override procedure is the last chapter. You have not read it, have you." }]
 [lines.hint_wires_2]
-variants = [{ file = "hint_wires_2.wav", text = "Hint: everyone has a piece of the instructions. Share them." }]
+variants = [{ file = "hint_wires_2.wav", text = "The cartridges and the manual together tell you which lines to cut." }]
 [lines.hint_wires_3]
-variants = [{ file = "hint_wires_3.wav", text = "Final hint: the order of the cuts matters." }]
+variants = [{ file = "hint_wires_3.wav", text = "Final hint: the order of the cuts matters. The manual is very clear about it." }]

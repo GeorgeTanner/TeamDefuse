@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.'")
+LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.'")
+DIGITS = set("0123456789")
 
 
 def _norm(s: str) -> str:
@@ -11,36 +12,44 @@ def _norm(s: str) -> str:
 
 
 @dataclass
-class PasswordPuzzle:
+class CodeEntry:
+    """A typed code checked on the Uno Q: the password (keyboard) and the radio passcode
+    (numpad). Everything needed to work the code out is in the operator manual, so the
+    screen gives no help: no length, no letter feedback; just what was typed."""
+
     answer: str
     prompt: str = "ENTER OVERRIDE PHRASE"
-    show_length: bool = True
-    letter_feedback: bool = False
+    allowed: frozenset = frozenset(LETTERS)
     max_length: int = 24
     lockout: float = 1.5
 
     buffer: str = ""
     attempts: int = 0
     denied_until: float = 0.0
-    feedback: str = ""          # positional feedback after a wrong guess (easy mode)
     solved: bool = False
 
     @classmethod
-    def from_config(cls, cfg) -> "PasswordPuzzle":
-        name = cfg.get_path("password.difficulty", "normal")
-        prof = cfg.get_path(f"password.profiles.{name}") or {}
+    def password(cls, cfg) -> "CodeEntry":
+        answer = cfg.get_path("password.answer")
+        if not answer:  # older configs: [password.profiles.<difficulty>].answer
+            name = cfg.get_path("password.difficulty", "normal")
+            answer = (cfg.get_path(f"password.profiles.{name}") or {}).get("answer", "KESTREL")
         return cls(
-            answer=str(prof.get("answer", "KESTREL")),
-            prompt=str(prof.get("prompt", "ENTER OVERRIDE PHRASE")),
-            show_length=bool(prof.get("show_length", True)),
-            letter_feedback=bool(prof.get("letter_feedback", False)),
+            answer=str(answer),
+            prompt=str(cfg.get_path("password.prompt", "ENTER OVERRIDE PHRASE")),
             max_length=int(cfg.get_path("password.max_length", 24)),
             lockout=float(cfg.get_path("password.attempt_lockout", 1.5)),
         )
 
-    @property
-    def target_len(self) -> int:
-        return len(_norm(self.answer))
+    @classmethod
+    def radio(cls, cfg) -> "CodeEntry":
+        return cls(
+            answer=str(cfg.get_path("radio.code", "4719")),
+            prompt=str(cfg.get_path("radio.prompt", "ENTER DECRYPTION KEY")),
+            allowed=frozenset(DIGITS),
+            max_length=int(cfg.get_path("radio.max_length", 12)),
+            lockout=float(cfg.get_path("radio.attempt_lockout", 1.5)),
+        )
 
     def accepting(self, now: float) -> bool:
         return not self.solved and now >= self.denied_until
@@ -50,7 +59,7 @@ class PasswordPuzzle:
             return False
         added = False
         for c in text.upper():
-            if c in ALLOWED and len(self.buffer) < self.max_length:
+            if c in self.allowed and len(self.buffer) < self.max_length:
                 self.buffer += c
                 added = True
         return added
@@ -65,16 +74,10 @@ class PasswordPuzzle:
         """True = granted, False = denied, None = nothing to submit / locked out."""
         if not self.accepting(now) or not self.buffer.strip():
             return None
-        guess, target = _norm(self.buffer), _norm(self.answer)
         self.attempts += 1
-        if guess == target:
+        if _norm(self.buffer) == _norm(self.answer):
             self.solved = True
-            self.feedback = ""
             return True
-        if self.letter_feedback:
-            self.feedback = "".join(
-                t if i < len(guess) and guess[i] == t else "_" for i, t in enumerate(target)
-            )
         self.buffer = ""
         self.denied_until = now + self.lockout
         return False
@@ -82,6 +85,9 @@ class PasswordPuzzle:
     def force_solve(self) -> None:
         self.solved = True
         self.buffer = self.answer.upper()
+
+
+PasswordPuzzle = CodeEntry  # backwards-compatible name
 
 
 @dataclass

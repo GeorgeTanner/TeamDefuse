@@ -139,7 +139,10 @@ class Facilitator:
         ]
         for m in g.bus_modules:
             rep = f"[{m.reported}]" if m.reported else ""
-            lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {g.bus.info(m.name)[:22]}")
+            prog = f"{m.progress[0]}/{m.progress[1]}" if m.progress[1] else ""
+            lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
+        cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (" KEY IN" if g.captcha.key_on else "")
+        lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}")
         for ln in lines:
             r.t(surf, ln, (x, y), 18, th.fg, glow=False)
             y += 18

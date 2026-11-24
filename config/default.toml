@@ -54,52 +54,52 @@ tiers    = [90, 180, 300]       # seconds without progress on a module before hi
 cooldown = 60                   # minimum gap between any two hints
 
 [password]
-difficulty = "normal"           # pick a profile below
+# Everything needed to work out the password is in the operator manual; the screen only
+# shows what was typed. Difficulty is set by the manual's clues, not by on-screen help.
+answer          = "KESTREL"
+prompt          = "ENTER OVERRIDE PHRASE"
 attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typing
-max_length = 24
+max_length      = 24
 
-[password.profiles.easy]
-answer        = "KESTREL"
-prompt        = "ENTER OVERRIDE PHRASE"
-show_length   = true            # show one underscore per character
-letter_feedback = true          # wrong guesses show which letters are in the right place
-
-[password.profiles.normal]
-answer        = "KESTREL"
-prompt        = "ENTER OVERRIDE PHRASE"
-show_length   = true
-letter_feedback = false
-
-[password.profiles.hard]
-answer        = "KESTREL"
-prompt        = "AUTHENTICATE"
-show_length   = false
-letter_feedback = false
+[radio]
+# Decoded from the Morse transmissions; punched in on the numpad once the password is
+# solved. The code is sent to the Radio board (CMD:CODE:<digits>) at every ARM so the
+# Teensy broadcasts the matching signal.
+code            = "4719"
+prompt          = "ENTER DECRYPTION KEY"
+attempt_lockout = 1.5
+max_length      = 12
 
 [captcha]
+# Becomes active when the CAPTCHA key is inserted (after the password is solved).
 # Part 1: company-personalised questions answered with coloured buttons.
-# Wrong answers never fail; each correct answer reveals one piece of the target pattern.
+# Wrong answers never fail; each correct answer reveals one piece of CAPTCHA's own target
+# pattern (PLACEHOLDER reveals: part 2 / the switchboard is still being designed).
+# The questions are the puzzle, so they are shown on screen; nothing else is.
 buttons = ["RED", "GREEN", "BLUE", "YELLOW"]
 
 [[captcha.questions]]
 text    = "WHICH DEPARTMENT ORDERS THE MOST COFFEE?"
 options = ["FINANCE", "SALES", "IT", "HR"]
 answer  = "SALES"
-reveal  = "ROW 1: UP DOWN UP"
+reveal  = "PATTERN A: 3"
 
 [[captcha.questions]]
 text    = "WHAT YEAR WAS THE COMPANY FOUNDED?"
 options = ["1998", "2004", "2011", "2016"]
 answer  = "2011"
-reveal  = "ROW 2: DOWN DOWN UP"
+reveal  = "PATTERN B: 7"
 
 [[captcha.questions]]
 text    = "WHO HAS THE LONGEST COMMUTE?"
 options = ["ALEX", "SAM", "PRIYA", "JORDAN"]
 answer  = "PRIYA"
-reveal  = "ROW 3: UP UP DOWN"
+reveal  = "PATTERN C: 1"
 
 [simon]
+# While Simon runs, every other puzzle is paused (boards disabled, typing/buttons ignored,
+# hints silent). The countdown keeps running. DO NOT PUSH is part of the sequence during
+# Simon (a step where every lamp lights = press DO NOT PUSH), so it carries no forfeit then.
 auto_trigger_after = 240        # seconds after the password is solved
 forfeit_seconds    = 60         # time removed when DO NOT PUSH is pressed
 timeout            = 300        # safety: auto-complete if Simon has not finished (0 = never)
