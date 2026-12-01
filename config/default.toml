@@ -19,6 +19,7 @@ scanlines      = true
 vignette       = true
 flicker        = true
 glitch         = true           # glitch amount rises as the AI becomes unstable
+ambient_log    = true           # occasional background system-log lines in the terminal
 
 [audio]
 enabled       = true
@@ -26,7 +27,6 @@ voice_volume  = 1.0
 sfx_volume    = 0.7
 ambience      = true
 ambience_volume = 0.25
-subtitles     = true            # AI lines are always typed out on screen too
 
 [timer]
 enabled    = true

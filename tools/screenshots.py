@@ -44,7 +44,7 @@ def main() -> None:
     assert g.phase.value == "RUNNING", g.phase
     g.password_text("KES", ); run(0.5); shot("05_password_typing")
     g.password.buffer = ""; g.password_text("FALCON"); g.password_submit(); run(0.3); shot("06_access_denied")
-    run(2); g.password_text("KESTREL"); g.password_submit(); run(1.0); shot("07_granted_flash")
+    run(2); g.password_text("KESTREL"); g.password_submit(); run(1.6); shot("07_granted_burst")
     g.radio_text("47"); run(0.6); shot("08_radio_entry")
     hw.toggle_key(); run(0.5); hw.button(1); run(1.6); shot("09_captcha")
     hw.button(0); run(0.5); hw.button(2); run(0.5)   # q2 wrong then right
@@ -60,9 +60,9 @@ def main() -> None:
     bus.inject("WIRES", "PROG:3:8"); bus.inject("WIRES", "STRIKE:X"); run(3); shot("13_finale")
     app.fac.toggle(); run(0.2); shot("14_facilitator")
     app.fac.toggle()
-    bus.inject("WIRES", "SOLVED"); run(2); shot("15_win")
+    bus.inject("WIRES", "SOLVED"); run(9); shot("15_win")
     g.reset_to_standby(); run(1)
-    g.start_game(); run(8); g.force_lose(); run(0.6); shot("16_lose_static"); run(4); shot("17_lose")
+    g.start_game(); run(8); g.force_lose(); run(0.6); shot("16_lose_static"); run(7); shot("17_lose")
     app.show_sim_help = True; g.reset_to_standby(); run(0.5); shot("18_sim_help")
     print("flow OK")
 

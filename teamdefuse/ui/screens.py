@@ -1,4 +1,11 @@
-"""Draws every game screen onto the logical (960x540) surface."""
+"""Draws every game screen onto the logical (960x540) surface.
+
+The look is a retro operator terminal: a status bar with the countdown, one scrolling
+terminal filling the screen, the current input prompt at its foot, and the cartridge bays in
+a footer. No on-screen commentary (the AI is heard, not read) and no solving help: that is
+all in the operator manual. When something happens, the terminal prints a burst of system
+output (see flavour.py).
+"""
 from __future__ import annotations
 
 import math
@@ -7,11 +14,18 @@ import random
 import pygame
 
 from ..game import Game, ModState, Phase, SimonState
+from .flavour import Flavour
+from .terminal import Terminal
 from .theme import BUTTON_COLOURS, Theme
 
 W, H = 960, 540
-ORDER = ["PASSWORD", "LIGHTBOARD", "RADIO", "CAPTCHA", "SIMON", "WIRES"]
 GLYPHS = "#%&@$*!?/\\<>=+~^"
+FONT = 22          # terminal text size
+LINE = 21          # terminal line pitch
+X0 = 14            # left margin
+TOP = 34           # below the status bar
+FOOT = 26          # footer height
+INPUT = 34         # size of the line being typed
 
 
 def fmt_time(sec: float) -> str:
@@ -19,6 +33,15 @@ def fmt_time(sec: float) -> str:
     sec = abs(int(sec))
     s = f"{sec // 60:02d}:{sec % 60:02d}"
     return "+" + s if neg else s
+
+
+class PromptLine:
+    """One line of the prompt block under the scrollback."""
+
+    def __init__(self, text: str, colour, height: int, size: int = FONT, kind: str = "text",
+                 cursor: bool = False) -> None:
+        self.text, self.colour, self.height, self.size = text, colour, height, size
+        self.kind, self.cursor = kind, cursor     # kind: text | big | options
 
 
 class Renderer:
@@ -30,57 +53,36 @@ class Renderer:
         self.ai = str(cfg.get_path("branding.ai_name", "AI"))
         self.unit = str(cfg.get_path("branding.unit_name", ""))
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
+        self.ambient = bool(cfg.get_path("display.ambient_log", True))
+        self.term = Terminal()
+        self.fx = Flavour(self.corp, self.ai, self.unit, self.rng)
         self.frame = 0
+        self.last_phase: Phase | None = None
+        self.last_now = 0.0
+        self.next_noise = 0.0
 
     # ------------------------------------------------------------------ primitives
-    def t(self, surf, s, pos, size=22, colour=None, anchor="topleft", glow=True, face="vt"):
+    def t(self, surf, s, pos, size=FONT, colour=None, anchor="topleft", glow=True, face="vt"):
         img = self.th.text(s, size, colour or self.th.fg, glow, face)
         r = img.get_rect(**{anchor: pos})
         surf.blit(img, r)
         return r
 
-    def box(self, surf, rect, colour=None, title: str = "", fill=True, corners=True):
+    def box(self, surf, rect, colour=None, title: str = "", fill=True):
+        """Plain terminal frame (used by the facilitator console and simulator help)."""
         rect = pygame.Rect(rect)
         c = colour or self.th.dim
         if fill:
             surf.fill(self.th.panel, rect)
         pygame.draw.rect(surf, c, rect, 1)
-        if corners:
-            L = 8
-            hc = self.th.fg if colour is None else colour
-            for (x, y), (dx, dy) in (((rect.left, rect.top), (1, 1)), ((rect.right - 1, rect.top), (-1, 1)),
-                                     ((rect.left, rect.bottom - 1), (1, -1)), ((rect.right - 1, rect.bottom - 1), (-1, -1))):
-                pygame.draw.line(surf, hc, (x, y), (x + L * dx, y), 2)
-                pygame.draw.line(surf, hc, (x, y), (x, y + L * dy), 2)
         if title:
             img = self.th.text(f" {title} ", 18, c if colour else self.th.fg, False)
             bg = pygame.Rect(rect.left + 14, rect.top - img.get_height() // 2, img.get_width(), img.get_height())
             surf.fill(self.th.bg, bg)
             surf.blit(img, bg)
 
-    def bar(self, surf, rect, frac, colour=None, segments=20):
-        rect = pygame.Rect(rect)
-        pygame.draw.rect(surf, self.th.faint, rect, 1)
-        inner = rect.inflate(-4, -4)
-        n = max(1, segments)
-        gap = 2
-        sw = (inner.width - gap * (n - 1)) / n
-        lit = int(round(max(0.0, min(1.0, frac)) * n))
-        for i in range(n):
-            r = pygame.Rect(inner.left + i * (sw + gap), inner.top, max(1, sw), inner.height)
-            surf.fill((colour or self.th.fg) if i < lit else self.th.faint, r)
-
-    def hazard(self, surf, rect, colour, phase: float = 0.0):
-        rect = pygame.Rect(rect)
-        surf.fill(self.th.bg, rect)
-        prev = surf.get_clip()
-        surf.set_clip(rect)
-        step = 28
-        off = int(phase * step) % step
-        for x in range(rect.left - rect.height - step + off, rect.right + step, step):
-            pts = [(x, rect.bottom), (x + 14, rect.bottom), (x + 14 + rect.height, rect.top), (x + rect.height, rect.top)]
-            pygame.draw.polygon(surf, colour, pts)
-        surf.set_clip(prev)
+    def col(self, style: str):
+        return self.th.c.get(style, self.th.fg)
 
     def corrupt(self, s: str, amount: float) -> str:
         if amount <= 0:
@@ -90,53 +92,107 @@ class Renderer:
     def blink(self, now: float, rate: float = 1.0) -> bool:
         return (now * rate) % 1.0 < 0.55
 
-    def emblem(self, surf, centre, r, colour):
-        cx, cy = centre
-        for k, rr in enumerate((r, r * 0.72)):
-            pts = [(cx + rr * math.cos(a), cy + rr * math.sin(a))
-                   for a in (math.radians(-90 + 120 * i) for i in range(3))]
-            pygame.draw.polygon(surf, colour, pts, 2 if k == 0 else 1)
-        pygame.draw.circle(surf, colour, (cx, cy + 4), int(r * 0.2), 2)
-        pygame.draw.line(surf, colour, (cx - r * 1.4, cy + r * 0.62), (cx + r * 1.4, cy + r * 0.62), 1)
+    def cursor(self, surf, x: int, y: int, now: float, colour=None, h: int = 18) -> None:
+        if self.blink(now, 1.6):
+            pygame.draw.rect(surf, colour or self.th.fg, (x + 3, y + 3, max(8, h // 2), h))
 
     # ----------------------------------------------------------------------- frame
     def draw(self, surf: pygame.Surface, game: Game, audio, now: float, crt=None) -> float:
         """Draw one frame. Returns the glitch amount for the CRT pass."""
         self.frame += 1
-        surf.fill(self.th.bg)
+        dt = min(0.25, max(0.0, now - self.last_now)) if self.last_now else 0.0
+        self.last_now = now
+        self.on_phase(game)
+        for kind, data in game.take_feed():
+            self.on_event(game, kind, data)
+        self.tick_ambient(game, now)
+        self.term.update(dt)
+
         ph = game.phase
-        glitch = [0.04, 0.15, 0.4][min(game.tier, 2)]
+        simon = game.simon == SimonState.ACTIVE and ph in (Phase.RUNNING, Phase.FINALE)
+        if simon:  # the whole terminal runs red, with a slow pulse
+            k = 0.08 + 0.05 * (0.5 + 0.5 * math.sin(now * 4))
+            surf.fill(tuple(int(c * k) for c in self.th.alert))
+        else:
+            surf.fill(self.th.bg)
+
+        glitch = [0.03, 0.12, 0.35][min(game.tier, 2)]
         if ph == Phase.BOOT:
             self.draw_boot(surf, game, now)
         elif ph == Phase.STANDBY:
             self.draw_standby(surf, game, now)
-        elif ph == Phase.INTRO:
-            self.draw_intro(surf, game, audio, now)
-        elif ph in (Phase.RUNNING, Phase.FINALE):
-            if game.simon == SimonState.ACTIVE:
-                self.draw_simon(surf, game, audio, now)
-                glitch = max(glitch, 0.3)
-            elif ph == Phase.FINALE:
-                self.draw_finale(surf, game, audio, now)
-                glitch = max(glitch, 0.2)
-            else:
-                self.draw_running(surf, game, audio, now)
+        else:
+            self.draw_terminal(surf, game, now, simon)
             if game.paused:
-                self.draw_paused(surf, now)
-        elif ph == Phase.WIN:
-            self.draw_result(surf, game, audio, now, win=True)
-            glitch = 0.0
-        elif ph == Phase.LOSE:
-            age = now - game.phase_since
-            self.draw_result(surf, game, audio, now, win=False)
-            if crt is not None and age < 3.0:
-                crt.static(surf, 1.0 - age / 3.5, self.frame)
-            glitch = 1.0 if age < 3 else 0.25
-        if game.flash and ph in (Phase.RUNNING, Phase.FINALE) and not game.paused:
-            self.draw_flash(surf, game, now)
+                self.draw_paused(surf)
+            if simon:
+                glitch = max(glitch, 0.25)
+            if ph == Phase.WIN:
+                glitch = 0.0
+            elif ph == Phase.LOSE:
+                age = now - game.phase_since
+                if crt is not None and age < 3.0:
+                    crt.static(surf, 1.0 - age / 3.5, self.frame)
+                glitch = 1.0 if age < 3 else 0.2
         return glitch
 
-    # ------------------------------------------------------------------------ boot
+    # ------------------------------------------------------------------- events
+    def on_phase(self, game: Game) -> None:
+        if game.phase == self.last_phase:
+            return
+        old, self.last_phase = self.last_phase, game.phase
+        if game.phase == Phase.STANDBY:
+            self.term.clear(now=True)
+        elif game.phase == Phase.INTRO:
+            self.term.clear(now=True)
+            self.term.run(self.fx.boot_into_game())
+        elif game.phase in (Phase.RUNNING, Phase.FINALE) and old in (None, Phase.STANDBY):
+            self.term.clear(now=True)      # display started mid-game (resume after restart)
+
+    def on_event(self, game: Game, kind: str, d: dict) -> None:
+        fx, run = self.fx, self.term.run
+        if kind == "solved":
+            run(fx.solved(d["module"], d["label"], d["cartridge"]))
+        elif kind == "denied":
+            run(fx.denied(d["banner"], d["attempts"]))
+        elif kind == "activated" and d["module"] == "CAPTCHA":
+            run(fx.key_inserted())
+        elif kind == "captcha":
+            run(fx.captcha(d["result"], d["reveal"]))
+        elif kind == "strike":
+            m = game.modules.get(d["source"])
+            run(fx.strike(m.label if m else d["source"], d["penalty"]))
+        elif kind == "cartridge":
+            run(fx.cartridge(d["slot"], d["n"], d["total"]))
+        elif kind == "simon_start":
+            run(fx.simon_start())
+        elif kind == "simon_end":
+            run(fx.simon_end())
+        elif kind == "finale":
+            run(fx.finale())
+        elif kind == "time":
+            run(fx.time_warning(d["mark"]))
+        elif kind == "overtime":
+            run(fx.overtime())
+        elif kind == "end":
+            run(fx.end(d["win"], d["reason"], game))
+        elif kind == "resumed":
+            run(fx.resumed())
+
+    def tick_ambient(self, game: Game, now: float) -> None:
+        """Quiet background system log while the game runs; alarm chatter during Simon."""
+        if game.phase not in (Phase.RUNNING, Phase.FINALE) or game.paused or self.term.busy:
+            return
+        if now < self.next_noise:
+            return
+        if game.simon == SimonState.ACTIVE:
+            self.term.queue.append(self.fx.simon_noise())
+            self.next_noise = now + self.rng.uniform(0.6, 1.6)
+        elif self.ambient:
+            self.term.queue.append(self.fx.noise(game.tier))
+            self.next_noise = now + self.rng.uniform(5, 15) / (1 + game.tier)
+
+    # ----------------------------------------------------------------------- boot
     def draw_boot(self, surf, game: Game, now: float):
         age = now - game.phase_since
         th = self.th
@@ -149,333 +205,189 @@ class Renderer:
             (2.6, "CARTRIDGE BAY ACTUATORS", "OK" if age > 3.2 else None),
             (3.2, "ESTABLISHING SUBSYSTEM LINKS:", None),
         ]
-        y = 40
-        self.t(surf, self.corp, (40, y), 34, th.hi)
-        y += 50
+        y = 24
         for at, text, status in lines:
             if age < at:
                 break
-            self.t(surf, text, (40, y), 22, th.fg)
+            self.t(surf, text, (X0 + 16, y), FONT, th.fg)
             if status:
-                self.t(surf, f"[ {status} ]", (620, y), 22, th.hi)
-            y += 26
+                self.t(surf, f"[ {status} ]", (620, y), FONT, th.hi)
+            y += LINE + 4
         if age >= 3.4:
             spin = "|/-\\"[int(now * 8) % 4]
             for m in game.bus_modules:
-                dots = "." * max(2, 30 - len(m.label))
-                self.t(surf, f"  {m.label} {dots}", (40, y), 22, th.dim)
+                self.t(surf, f"  {m.name.lower():<12} {'.' * 24}", (X0 + 16, y), FONT, th.dim)
                 if m.online:
-                    self.t(surf, "[ LINKED ]", (620, y), 22, th.hi)
+                    self.t(surf, "[ LINKED ]", (620, y), FONT, th.hi)
                 elif age > game.boot_timeout - 2:
-                    self.t(surf, "[ NO CARRIER ]", (620, y), 22, th.alert)
+                    self.t(surf, "[ NO CARRIER ]", (620, y), FONT, th.alert)
                 else:
-                    self.t(surf, f"[  {spin}  ]", (620, y), 22, th.warn)
-                y += 26
-        if self.blink(now, 2):
-            self.t(surf, "_", (40, y + 4), 22, th.fg)
+                    self.t(surf, f"[  {spin}  ]", (620, y), FONT, th.warn)
+                y += LINE + 4
+        self.cursor(surf, X0 + 14, y, now)
 
-    # --------------------------------------------------------------------- standby
+    # -------------------------------------------------------------------- standby
     def draw_standby(self, surf, game: Game, now: float):
         th = self.th
-        pulse = 0.5 + 0.5 * math.sin(now * 1.6)
-        col = tuple(int(a + (b - a) * pulse) for a, b in zip(th.dim, th.fg))
-        self.emblem(surf, (W // 2, 120), 52, col)
-        self.t(surf, self.corp, (W // 2, 200), 40, th.hi, "midtop")
-        self.t(surf, self.unit, (W // 2, 242), 24, th.dim, "midtop")
-        self.t(surf, "STATUS: SECURE", (W // 2, 284), 28, th.fg, "midtop")
-        if self.blink(now, 0.8):
-            self.t(surf, "AWAITING AUTHORISATION", (W // 2, 318), 28, th.warn, "midtop")
+        y = 24
+        for text, c in ((f"{self.corp}  ::  {self.ai} OS 4.11", th.hi), (f"UNIT    {self.unit}", th.fg),
+                        ("STATUS  SECURE", th.fg), ("", th.fg)):
+            self.t(surf, text, (X0 + 16, y), FONT, c)
+            y += LINE + 4
+        r = self.t(surf, "> AWAITING AUTHORISATION", (X0 + 16, y), FONT, th.fg)
+        self.cursor(surf, r.right, y, now)
 
-        # Pre-flight check for the facilitator
-        r = pygame.Rect(150, 380, 660, 104)
-        self.box(surf, r, title="PRE-FLIGHT CHECK")
-        x, y = r.left + 20, r.top + 18
-        for i, m in enumerate(game.bus_modules):
-            cx = x + (i % 2) * 320
-            cy = y + (i // 2) * 24
-            ok = m.online and m.reported != "FAULT"
-            status = "NO CARRIER" if not m.online else ("CHECK BOARD" if m.reported == "FAULT" else "LINKED")
-            self.t(surf, f"{m.label:<16}", (cx, cy), 20, th.fg, glow=False)
-            self.t(surf, status, (cx + 190, cy), 20, th.hi if ok else th.alert, glow=False)
-        y += ((len(game.bus_modules) + 1) // 2) * 24 + 4
+        # Pre-flight check for the facilitator, dim at the foot of the screen
+        y = H - 150
+        self.t(surf, "-- PRE-FLIGHT " + "-" * 70, (X0 + 16, y), 20, th.faint, glow=False)
+        y += 26
+        rows = []
+        for m in game.bus_modules:
+            if not m.online:
+                rows.append((m.name.lower(), "NO CARRIER", th.alert))
+            elif m.reported == "FAULT":
+                rows.append((m.name.lower(), "CHECK BOARD", th.alert))
+            else:
+                rows.append((m.name.lower(), "LINKED", th.dim))
         occ = game.hw.slots_occupied()
-        slots_ok = not any(occ)
-        self.t(surf, "CARTRIDGE BAYS", (x, y), 20, th.fg, glow=False)
-        self.t(surf, "EMPTY" if slots_ok else f"OCCUPIED: {', '.join(str(i + 1) for i, o in enumerate(occ) if o)}",
-               (x + 190, y), 20, th.hi if slots_ok else th.alert, glow=False)
+        rows.append(("bays", "EMPTY" if not any(occ) else
+                     "OCCUPIED " + ",".join(str(i + 1) for i, o in enumerate(occ) if o),
+                     th.dim if not any(occ) else th.alert))
         tested = now - game.last_dnp_test < 5
-        self.t(surf, "DO-NOT-PUSH", (x + 320, y), 20, th.fg, glow=False)
-        self.t(surf, "SIGNAL OK" if tested else "PRESS TO TEST", (x + 510, y), 20, th.hi if tested else th.dim, glow=False)
+        rows.append(("do-not-push", "SIGNAL OK" if tested else "PRESS TO TEST", th.hi if tested else th.faint))
+        for i, (name, status, c) in enumerate(rows):
+            cx = X0 + 16 + (i % 2) * 440
+            cy = y + (i // 2) * 22
+            self.t(surf, f"{name:<14}{'.' * 10} {status}", (cx, cy), 20, c, glow=False)
         self.t(surf, "CTRL+SHIFT+M  CONSOLE", (W - 12, H - 8), 16, th.faint, "bottomright", glow=False)
 
-    # ----------------------------------------------------------------------- intro
-    def draw_intro(self, surf, game: Game, audio, now: float):
+    # ------------------------------------------------------------------- terminal
+    def draw_terminal(self, surf, game: Game, now: float, simon: bool):
         th = self.th
-        self.hazard(surf, (0, 0, W, 14), th.warn, now * 0.5)
-        self.t(surf, f"INCOMING TRANSMISSION // {self.ai}", (W // 2, 40), 34, th.warn, "midtop")
-        cur = audio.voice.current if audio else None
-        text = cur.text if cur and cur.trigger == "intro" else ""
-        if cur and text:
-            frac = min(1.0, (now - cur.start) / max(0.1, cur.duration * 0.85))
-            shown = text[: int(len(text) * frac)]
-        else:
-            shown = text
-        y = 120
-        for line in self.th.wrap(shown, 30, 800):
-            self.t(surf, line, (80, y), 30, th.fg)
-            y += 36
-        if self.blink(now, 2):
-            self.t(surf, "_", (80, y), 30, th.fg)
-        left = max(0.0, game.intro_duration - (now - game.phase_since))
-        self.bar(surf, (80, 470, 800, 18), 1 - left / max(1, game.intro_duration), th.dim, 40)
-        self.t(surf, "ARMING SEQUENCE", (80, 448), 20, th.dim, glow=False)
-        self.hazard(surf, (0, H - 14, W, 14), th.warn, -now * 0.5)
+        self.status_bar(surf, game, now, simon)
+        self.footer(surf, game)
+        prompt = self.prompt_block(game, now, simon)
+        area_bottom = H - FOOT - 6 - sum(p.height for p in prompt)
+        n = max(1, (area_bottom - TOP - 4) // LINE)
 
-    # --------------------------------------------------------------------- running
-    def header(self, surf, game: Game, now: float, alert=False):
+        lines = self.term.visible(n)
+        y = area_bottom - len(lines) * LINE
+        for ln in lines:
+            c = th.alert if simon and ln.style in ("fg", "hi", "dim") else self.col(ln.style)
+            self.t(surf, ln.text, (X0, y), FONT, c)
+            y += LINE
+        if self.term.partial is not None and lines:
+            w = th.font(FONT).size(lines[-1].text)[0]
+            self.cursor(surf, X0 + w, y - LINE, now, th.hi)
+
+        y = area_bottom
+        for p in prompt:
+            if p.kind == "options":
+                self.captcha_options(surf, game, y)
+            elif p.kind == "big":
+                self.t(surf, p.text, (W // 2, y + p.height // 2), p.size, p.colour, "center")
+            else:
+                r = self.t(surf, p.text, (X0, y), p.size, p.colour)
+                if p.cursor:
+                    self.cursor(surf, r.right, y + 4, now, p.colour, p.size - 10)
+            y += p.height
+
+    def status_bar(self, surf, game: Game, now: float, simon: bool):
         th = self.th
+        alert = simon or game.phase == Phase.LOSE
         c = th.alert if alert else th.fg
-        surf.fill(th.panel, (0, 0, W, 30))
-        pygame.draw.line(surf, c, (0, 30), (W, 30), 1)
-        amt = [0.0, 0.02, 0.08][min(game.tier, 2)] if self.rng.random() < 0.3 else 0.0
-        self.t(surf, self.corp + "  //  " + self.corrupt(self.ai, amt), (12, 4), 22, c)
-        links = sum(1 for m in game.bus_modules if m.online)
-        total = len(game.bus_modules)
-        status = f"LINK {links}/{total}"
-        self.t(surf, status, (W - 12, 4), 22, c if links == total else th.warn, "topright")
-        self.t(surf, f"SESSION {fmt_time(game.t)}", (W - 140, 4), 22, th.dim, "topright")
+        surf.fill(th.panel, (0, 0, W, 28))
+        pygame.draw.line(surf, th.alert if alert else th.dim, (0, 28), (W, 28))
+        amt = [0.0, 0.03, 0.1][min(game.tier, 2)] if self.rng.random() < 0.3 else 0.0
+        self.t(surf, f"{self.corp} :: {self.corrupt(self.ai, amt)} OS 4.11", (X0, 3), FONT, c)
+        if not self.timer_visible:
+            return
+        rem = game.remaining
+        if rem < 0 and game.on_zero == "overtime":
+            label = f" T-PLUS {fmt_time(-rem)} "
+        else:
+            label = f" T-MINUS {fmt_time(max(0, rem))} "
+        urgent = rem < 300
+        if urgent and self.blink(now, 1.5):
+            img = th.text(label, 26, th.bg, False)
+            r = img.get_rect(topright=(W - 6, 1))
+            surf.fill(th.alert, r)
+        else:
+            img = th.text(label, 26, th.alert if urgent else th.hi, False)
+            r = img.get_rect(topright=(W - 6, 1))
+        surf.blit(img, r)
 
-    def draw_running(self, surf, game: Game, audio, now: float):
+    def footer(self, surf, game: Game):
         th = self.th
-        self.header(surf, game, now)
-        self.draw_subsystems(surf, game, now, pygame.Rect(12, 46, 300, 262))
-        self.draw_bays(surf, game, now, pygame.Rect(12, 322, 300, 78))
-        self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
-        console = pygame.Rect(326, 178, 622, 222)
-        # One console at a time. After the password, the radio keypad and the CAPTCHA
-        # terminal can both be live: whichever the team touched last has the screen.
+        y = H - FOOT
+        pygame.draw.line(surf, th.faint, (0, y), (W, y))
+        x = self.t(surf, "CARTRIDGE BAYS", (X0, y + 4), 20, th.dim, glow=False).right + 14
+        for i in range(game.slot_count):
+            if game.slot_locked[i]:
+                text, c = f"[{i + 1}:LOCKED]", th.hi
+            elif game.slots[i]:
+                text, c = f"[{i + 1}:SEATING]", th.warn
+            else:
+                text, c = f"[{i + 1}:------]", th.faint
+            x = self.t(surf, text, (x, y + 4), 20, c, glow=False).right + 10
+        self.t(surf, f"SESSION {fmt_time(game.t)}", (W - X0, y + 4), 20, th.faint, "topright", glow=False)
+
+    def prompt_block(self, game: Game, now: float, simon: bool) -> list[PromptLine]:
+        th = self.th
+        ph = game.phase
+        rule = PromptLine("-" * 110, th.faint, LINE)
+        if ph in (Phase.WIN, Phase.LOSE, Phase.INTRO):
+            return []
+        if simon:
+            text = "SELF-DESTRUCT SEQUENCE ENGAGED" if self.blink(now, 1.2) else ""
+            return [PromptLine("-" * 110, th.alert, LINE), PromptLine(text, th.alert, 56, 44, "big")]
+        if ph == Phase.FINALE:
+            if self.timer_visible:
+                rem = game.remaining
+                return [rule, PromptLine(fmt_time(max(0, rem)), th.alert if rem < 300 else th.warn, 124, 120, "big")]
+            return [rule, PromptLine("MANUAL OVERRIDE", th.warn, 60, 48, "big")]
+
         radio = game.modules.get("RADIO")
         radio_live = radio is not None and radio.state == ModState.ACTIVE
         captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on
-        if captcha_live and (game.focus == "CAPTCHA" or not radio_live):
-            self.draw_captcha(surf, game, now, console)
-        elif radio_live:
-            self.draw_code_entry(surf, now, console, game.radio, "SIGNAL DECRYPTION", "KEY REJECTED")
+        if captcha_live and (game.focus == "CAPTCHA" or not radio_live) and game.captcha.current is not None:
+            out = [rule]
+            for ln in th.wrap(f"IDENT> {game.captcha.current.text}", FONT, W - 2 * X0):
+                out.append(PromptLine(ln, th.hi, LINE + 2))
+            out.append(PromptLine("", th.fg, 2 * (LINE + 6), kind="options"))
+            if game.captcha.revealed:
+                out.append(PromptLine("FRAGMENTS> " + "   ".join(game.captcha.revealed), th.warn, LINE))
+            return out
+
+        if radio_live:
+            entry, tag = game.radio, "SIGDEC"
         elif game.modules["PASSWORD"].state == ModState.ACTIVE:
-            self.draw_code_entry(surf, now, console, game.password, "ACCESS CONTROL", "ACCESS DENIED")
+            entry, tag = game.password, "AUTH"
         else:
-            self.draw_idle(surf, now, console)
-        self.draw_transcript(surf, audio, now, pygame.Rect(12, 414, 936, 114))
-
-    def draw_subsystems(self, surf, game: Game, now: float, r: pygame.Rect):
-        th = self.th
-        self.box(surf, r, title="SUBSYSTEMS")
-        y = r.top + 18
-        for name in ORDER:
-            m = game.modules.get(name)
-            if not m:
-                continue
-            if m.state == ModState.SOLVED:
-                tag, col = "COMPLETE", th.hi
-            elif m.state == ModState.ACTIVE:
-                tag, col = "ACTIVE", th.warn if self.blink(now, 0.7) else th.fg
-            else:
-                tag, col = "LOCKED", th.faint
-            if name == "SIMON" and game.simon == SimonState.WAITING:
-                tag, col = "STANDBY", th.dim
-            label_col = th.fg if m.state != ModState.LOCKED else th.dim
-            self.t(surf, m.label, (r.left + 14, y), 22, label_col)
-            self.t(surf, tag, (r.right - 14, y), 20, col, "topright")
-            if not m.ok:
-                self.t(surf, "NO LINK", (r.right - 100, y + 2), 16, th.alert, "topright", glow=False)
-            y += 40
-
-    def draw_bays(self, surf, game: Game, now: float, r: pygame.Rect):
-        th = self.th
-        self.box(surf, r, title="CARTRIDGE BAYS")
-        n = game.slot_count
-        bw = (r.width - 28 - (n - 1) * 10) // n
-        for i in range(n):
-            b = pygame.Rect(r.left + 14 + i * (bw + 10), r.top + 18, bw, 46)
-            if game.slot_locked[i]:
-                surf.fill(th.dim, b)
-                pygame.draw.rect(surf, th.hi, b, 1)
-                self.t(surf, "LOCKED", b.center, 20, th.bg, "center", glow=False)
-            elif game.slots[i]:
-                pygame.draw.rect(surf, th.warn, b, 2)
-                self.t(surf, "SEATING", b.center, 18, th.warn, "center")
-            else:
-                pygame.draw.rect(surf, th.faint, b, 1)
-                self.t(surf, f"BAY {i + 1}", b.center, 18, th.dim, "center", glow=False)
-
-    def draw_timer(self, surf, game: Game, now: float, r: pygame.Rect, big=86):
-        th = self.th
-        rem = game.remaining
-        urgent = game.timer_enabled and rem < 300
-        col = th.alert if urgent else th.fg
-        self.box(surf, r, th.alert if urgent else None, title="DETONATION" if self.timer_visible else "STATUS")
-        if self.timer_visible:
-            if rem < 0:
-                label = "OVERRIDE  " + fmt_time(rem) if game.on_zero == "overtime" else "00:00"
-            else:
-                label = fmt_time(rem)
-            if not (urgent and rem < 60 and not self.blink(now, 2)):
-                self.t(surf, label, (r.centerx, r.centery + 4), big, col, "center")
-            if game.penalty > 0:
-                self.t(surf, f"PENALTIES -{fmt_time(game.penalty)}", (r.right - 12, r.bottom - 6), 18, th.warn, "bottomright", glow=False)
-            if game.strikes:
-                self.t(surf, f"ERRORS {game.strikes}", (r.left + 12, r.bottom - 6), 18, th.warn, "bottomleft", glow=False)
+            return [rule, PromptLine("> ", th.fg, 42, INPUT, cursor=True)]
+        out = [rule, PromptLine(f"{tag}> {entry.prompt}", th.fg, LINE + 4)]
+        if now < entry.denied_until:
+            out.append(PromptLine(f"{tag}> " + ("DENIED" if self.blink(now, 3) else ""), th.alert, 42, INPUT))
         else:
-            self.t(surf, "DEVICE ARMED", (r.centerx, r.centery), 56, col, "center")
+            out.append(PromptLine(f"{tag}> {entry.buffer}", th.hi, 42, INPUT, cursor=True))
+        return out
 
-    def draw_code_entry(self, surf, now: float, r: pygame.Rect, entry, title: str, denied_text: str):
-        """Password and radio passcode. Shows only what was typed: every clue is in the
-        operator manual, so the screen gives no length or letter feedback."""
+    def captcha_options(self, surf, game: Game, y: int) -> None:
         th = self.th
-        denied = now < entry.denied_until
-        self.box(surf, r, th.alert if denied else None, title=title)
-        self.t(surf, entry.prompt, (r.left + 24, r.top + 24), 28, th.fg)
-        field = pygame.Rect(r.left + 24, r.top + 74, r.width - 48, 64)
-        pygame.draw.rect(surf, th.alert if denied else th.dim, field, 2)
-        if denied:
-            if self.blink(now, 3):
-                self.t(surf, denied_text, field.center, 48, th.alert, "center")
-        else:
-            s = entry.buffer + ("_" if self.blink(now, 2) else " ")
-            self.t(surf, s, (field.left + 16, field.centery), 46, th.hi, "midleft")
-        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, r.bottom - 12), 20, th.dim,
-               "bottomleft", glow=False)
-
-    def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
-        th = self.th
-        cp = game.captcha
-        q = cp.current
-        self.box(surf, r, title=f"IDENTITY VERIFICATION {cp.index + 1}/{len(cp.questions)}")
+        q = game.captcha.current
         if q is None:
             return
-        y = r.top + 22
-        for line in th.wrap(q.text, 28, r.width - 48):
-            self.t(surf, line, (r.left + 24, y), 28, th.hi)
-            y += 30
-        y += 8
-        colw = (r.width - 48) // 2
+        colw = (W - 2 * X0) // 2
         for i, opt in enumerate(q.options):
-            cx = r.left + 24 + (i % 2) * colw
-            cy = y + (i // 2) * 40
-            name = cp.buttons[i] if i < len(cp.buttons) else "?"
-            sw = pygame.Rect(cx, cy + 4, 26, 26)
-            surf.fill(BUTTON_COLOURS.get(name.upper(), th.fg), sw)
-            pygame.draw.rect(surf, th.hi, sw, 1)
-            self.t(surf, opt, (cx + 38, cy), 28, th.fg)
-        if cp.revealed:
-            self.t(surf, "DECRYPTED: " + "  |  ".join(cp.revealed), (r.left + 24, r.bottom - 10), 18, th.warn, "bottomleft", glow=False)
+            cx = X0 + 40 + (i % 2) * colw
+            cy = y + (i // 2) * (LINE + 6)
+            name = game.captcha.buttons[i] if i < len(game.captcha.buttons) else "?"
+            surf.fill(BUTTON_COLOURS.get(name.upper(), th.fg), (cx, cy + 3, 16, 16))
+            self.t(surf, opt, (cx + 26, cy), FONT, th.fg)
 
-    def draw_idle(self, surf, now: float, r: pygame.Rect):
+    def draw_paused(self, surf):
         th = self.th
-        self.box(surf, r, title="TERMINAL")
-        if self.blink(now, 0.8):
-            self.t(surf, "AWAITING INPUT", (r.centerx, r.centery - 14), 40, th.dim, "center")
-        self.t(surf, "REFER TO OPERATOR MANUAL", (r.centerx, r.centery + 30), 22, th.faint, "center", glow=False)
-
-    def draw_transcript(self, surf, audio, now: float, r: pygame.Rect):
-        th = self.th
-        self.box(surf, r, title=f"{self.ai} //")
-        if audio is None:
-            return
-        tr = audio.voice.transcript
-        cur = audio.voice.current
-        lines: list[tuple[str, tuple]] = []
-        for sp in tr[-4:]:
-            if sp is cur:
-                frac = min(1.0, (now - sp.start) / max(0.1, sp.duration * 0.85))
-                text = sp.text[: int(len(sp.text) * frac)]
-                col = th.hi
-            else:
-                text, col = sp.text, th.dim
-            for ln in th.wrap("> " + text, 22, r.width - 40):
-                lines.append((ln, col))
-        y = r.bottom - 12
-        for ln, col in reversed(lines[-4:]):
-            self.t(surf, ln, (r.left + 18, y), 22, col, "bottomleft")
-            y -= 24
-        if cur and self.blink(now, 2):
-            pygame.draw.rect(surf, th.hi, (r.right - 24, r.bottom - 26, 10, 16))
-
-    # ----------------------------------------------------------------------- simon
-    def draw_simon(self, surf, game: Game, audio, now: float):
-        th = self.th
-        pulse = 0.5 + 0.5 * math.sin(now * 6)
-        tint = tuple(int(c * 0.25 * pulse) for c in th.alert)
-        surf.fill(tint)
-        self.hazard(surf, (0, 0, W, 22), th.alert, now)
-        self.hazard(surf, (0, 392, W, 14), th.alert, -now)
-        self.t(surf, "SELF-DESTRUCT SEQUENCE", (W // 2, 46), 64, th.alert, "midtop")
-        self.t(surf, "ENGAGED" if self.blink(now, 1.5) else "", (W // 2, 112), 64, th.hi, "midtop")
-        mode = "ABBREVIATED " if game.simon_mode == "SHORT" else ""
-        self.t(surf, f"{mode}CONTAINMENT BREACH IMMINENT", (W // 2, 196), 30, th.warn, "midtop")
-        done, total = game.simon_progress
-        self.bar(surf, (130, 250, 700, 30), done / total if total else 0, th.alert, 24)
-        self.t(surf, f"ABORT CODES ACCEPTED  {done}/{total or '?'}", (W // 2, 290), 24, th.fg, "midtop")
-        if self.timer_visible:
-            self.t(surf, fmt_time(game.remaining), (W // 2, 330), 44, th.alert, "midtop")
-        self.draw_transcript(surf, audio, now, pygame.Rect(12, 414, 936, 114))
-
-    # ---------------------------------------------------------------------- finale
-    def draw_finale(self, surf, game: Game, audio, now: float):
-        th = self.th
-        self.header(surf, game, now, alert=True)
-        self.hazard(surf, (0, 31, W, 12), th.warn, now * 0.6)
-        self.t(surf, "MANUAL OVERRIDE AUTHORISED", (W // 2, 58), 44, th.warn, "midtop")
-        self.t(surf, "REFER TO OPERATOR MANUAL", (W // 2, 106), 26, th.fg, "midtop")
-        self.draw_timer(surf, game, now, pygame.Rect(180, 148, 600, 170), big=132)
-        m = game.modules.get("WIRES")
-        if m and not m.online:
-            self.t(surf, "OVERRIDE PANEL: NO LINK", (W // 2, 340), 22, th.alert, "midtop")
-        self.hazard(surf, (0, 394, W, 10), th.warn, -now * 0.6)
-        self.draw_transcript(surf, audio, now, pygame.Rect(12, 414, 936, 114))
-
-    # ---------------------------------------------------------------------- result
-    def draw_result(self, surf, game: Game, audio, now: float, win: bool):
-        th = self.th
-        col = th.hi if win else th.alert
-        if win:
-            self.emblem(surf, (W // 2, 70), 36, th.fg)
-            self.t(surf, "DETONATION ABORTED", (W // 2, 112), 64, col, "midtop")
-            self.t(surf, "CONTAINMENT RESTORED  //  CREW PERFORMANCE LOGGED", (W // 2, 178), 24, th.fg, "midtop")
-        else:
-            self.hazard(surf, (0, 0, W, 16), th.alert, now)
-            self.t(surf, "CONTAINMENT FAILURE", (W // 2, 60), 68, col, "midtop")
-            self.t(surf, game.result_reason.upper(), (W // 2, 132), 28, th.warn, "midtop")
-            self.t(surf, "SIMULATION TERMINATED", (W // 2, 168), 24, th.fg, "midtop")
-        r = pygame.Rect(120, 220, 720, 300)
-        self.box(surf, r, title="MISSION LOG")
-        stats = (f"TIME {fmt_time(game.t)}    PENALTIES {fmt_time(game.penalty)}    "
-                 f"ERRORS {game.strikes}    REMAINING {fmt_time(max(0, game.remaining))}")
-        self.t(surf, stats, (r.centerx, r.top + 16), 22, th.hi, "midtop")
-        skip = ("link", "cartridge released", "cartridge seated", "paused", "resumed", "instability")
-        evs = [e for e in game.events if not any(k in e.text.lower() for k in skip)][-12:]
-        for i, e in enumerate(evs):
-            cx = r.left + 24 + (i // 6) * 350
-            cy = r.top + 52 + (i % 6) * 38
-            self.t(surf, fmt_time(e.t), (cx, cy), 20, th.dim, glow=False)
-            for j, ln in enumerate(th.wrap(e.text.upper(), 20, 270)[:2]):
-                self.t(surf, ln, (cx + 62, cy + j * 17), 20, th.fg, glow=False)
-
-    # ------------------------------------------------------------------- overlays
-    def draw_flash(self, surf, game: Game, now: float):
-        th = self.th
-        f = game.flash
-        col = {"ok": th.hi, "warn": th.warn, "alert": th.alert}.get(f.style, th.fg)
-        img = th.text(f.text, 44, col)
-        r = img.get_rect(center=(W // 2 + 162, 290)).inflate(40, 24)
-        r.clamp_ip(pygame.Rect(326, 178, 622, 222))
+        r = pygame.Rect(W // 2 - 220, H // 2 - 30, 440, 60)
         surf.fill(th.bg, r)
-        pygame.draw.rect(surf, col, r, 2)
-        surf.blit(img, img.get_rect(center=r.center))
-
-    def draw_paused(self, surf, now: float):
-        th = self.th
-        r = pygame.Rect(230, 200, 500, 120)
-        surf.fill(th.bg, r)
-        self.box(surf, r, th.warn)
-        self.t(surf, "TRANSMISSION SUSPENDED", r.center, 40, th.warn, "center")
+        pygame.draw.rect(surf, th.warn, r, 1)
+        self.t(surf, "TRANSMISSION SUSPENDED", r.center, 30, th.warn, "center")

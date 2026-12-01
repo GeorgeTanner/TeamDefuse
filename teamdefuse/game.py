@@ -144,6 +144,7 @@ class Game:
                                         cartridge=bool(mc.get("cartridge", False)),
                                         eject=str(mc.get("eject", "module")))
 
+        self.feed: list[tuple[str, dict]] = []   # events for the terminal display
         self.phase = Phase.BOOT
         self.phase_since = 0.0          # wall clock
         self.now = 0.0                  # wall clock (monotonic), last update
@@ -208,6 +209,15 @@ class Game:
 
     def _flash(self, text: str, style: str = "info", seconds: float = 3.0) -> None:
         self.flash = Flash(text, style, self.now + seconds)
+
+    def _emit(self, kind: str, **data) -> None:
+        """Queue an event for the display (the terminal prints output for it)."""
+        self.feed.append((kind, data))
+        del self.feed[:-200]
+
+    def take_feed(self) -> list[tuple[str, dict]]:
+        out, self.feed = self.feed, []
+        return out
 
     def _log(self, text: str) -> None:
         log.info("[%s t=%.0f] %s", self.phase.value, self.t, text)
@@ -279,6 +289,7 @@ class Game:
                 if rem <= mark and mark not in self.warned and self.duration > mark:
                     self.warned.add(mark)
                     self._say(f"time_{mark}", "high")
+                    self._emit("time", mark=mark)
             if rem <= 0 and not self.overtime:
                 self.overtime = True
                 if self.on_zero == "lose":
@@ -286,6 +297,7 @@ class Game:
                     return
                 if self.on_zero == "overtime":
                     self._say("overtime", "high")
+                    self._emit("overtime")
                     self._log("Overtime")
 
         # Simon: auto trigger / repeat / safety timeout
@@ -365,6 +377,7 @@ class Game:
             self._send(m.name, protocol.DISABLE)
         self.hw.set_compartment_locked(True)
         self._set_phase(Phase.INTRO)
+        self._emit("start")
         self.ann.stop_voice()
         self._say("intro", "critical")
         return True
@@ -387,6 +400,7 @@ class Game:
             return
         m.state = ModState.ACTIVE
         m.activated_at = m.last_progress = self.t
+        self._emit("activated", module=name, label=m.label)
         if not m.local:
             self._send(name, protocol.ENABLE)
 
@@ -395,6 +409,7 @@ class Game:
             return
         self._set_phase(Phase.FINALE)
         self._log("All cartridges seated - manual override unlocked")
+        self._emit("finale")
         self._say("finale", "critical")
         self.ann.sfx("alarm")
         self._activate("WIRES")
@@ -409,6 +424,7 @@ class Game:
         self.result_reason = reason
         self._log(f"{'MISSION COMPLETE' if phase == Phase.WIN else 'MISSION FAILED'}: {reason}")
         self._set_phase(phase)
+        self._emit("end", win=phase == Phase.WIN, reason=reason)
         self.paused = False
         if self.simon == SimonState.ACTIVE:
             self.simon = SimonState.DONE
@@ -443,6 +459,7 @@ class Game:
         self._log(f"Strike ({LABELS.get(source, source)}{': ' + reason if reason else ''})")
         self.ann.sfx("strike")
         self._flash("PENALTY  -%ds" % self.strike_penalty if self.strike_penalty else "ERROR", "alert", 2.5)
+        self._emit("strike", source=source, reason=reason, penalty=self.strike_penalty)
         if self.max_strikes and self.strikes >= self.max_strikes:
             self._lose("Too many errors")
             return
@@ -455,6 +472,7 @@ class Game:
         if name == "WIRES":
             m.state = ModState.SOLVED
             m.solved_at = self.t
+            self._emit("solved", module=name, label=m.label, forced=forced, cartridge=False)
             self._win("Manual override complete" + (" (facilitator)" if forced else ""))
             return
         m.state = ModState.SOLVED
@@ -462,6 +480,7 @@ class Game:
         self._log(f"{m.label} solved" + (" (facilitator)" if forced else ""))
         self.ann.sfx("solved")
         self._flash(f"{m.label}: COMPLETE", "ok", 3.0)
+        self._emit("solved", module=name, label=m.label, forced=forced, cartridge=m.cartridge)
 
         if name == "PASSWORD":
             self.hw.set_compartment_locked(False)
@@ -532,6 +551,7 @@ class Game:
         m.state = ModState.ACTIVE
         m.activated_at = m.last_progress = self.t
         self._log(f"Self-destruct sequence {mode.lower()} ({reason})")
+        self._emit("simon_start", mode=mode, reason=reason)
         self._pause_puzzles(True)
         self.ann.stop_voice()
         self._say(voice, "critical")
@@ -551,6 +571,7 @@ class Game:
         self._log("Self-destruct sequence aborted" + (" (forced)" if forced else ""))
         self.ann.sfx("solved")
         self._flash("SELF-DESTRUCT ABORTED", "ok", 3.0)
+        self._emit("simon_end", forced=forced)
         self._say("simon_solved", "high")
         # Button-triggered first run: a short repeat comes back later.
         # (If the password isn't solved yet, simon_due is set when it is.)
@@ -599,6 +620,7 @@ class Game:
         n = sum(self.slot_locked)
         self._log(f"Cartridge seated in slot {i + 1} ({n}/{self.slot_count})")
         self._flash(f"CARTRIDGE {n}/{self.slot_count} SEATED", "ok", 2.5)
+        self._emit("cartridge", slot=i, n=n, total=self.slot_count)
         if n >= self.slot_count:
             self._enter_finale()
         else:
@@ -719,6 +741,7 @@ class Game:
         if res == "wrong":
             self.ann.sfx("error")
             self._flash("IDENTITY MISMATCH", "warn", 1.5)
+            self._emit("captcha", result="wrong", reveal="")
             self._say("captcha_wrong", "low")
         else:
             m.last_progress = self.t
@@ -727,6 +750,7 @@ class Game:
             else:
                 self.ann.sfx("progress")
                 self._flash("VERIFIED", "ok", 1.2)
+                self._emit("captcha", result="correct", reveal=self.captcha.revealed[-1] if self.captcha.revealed else "")
                 self._say("captcha_correct", "low")
 
     # ---------------------------------------------------------------- code entry
@@ -783,6 +807,7 @@ class Game:
     def _denied(self, entry: CodeEntry, banner: str, trigger: str) -> None:
         self.ann.sfx("error")
         self._flash(banner, "alert", entry.lockout)
+        self._emit("denied", banner=banner, attempts=entry.attempts)
         n = entry.attempts
         self._say(f"{trigger}_many" if n >= 5 and n % 3 == 2 else trigger, "low")
 
@@ -915,4 +940,5 @@ class Game:
         for m in self.bus_modules:
             self._resync(m)
         self._log("Session resumed after restart")
+        self._emit("resumed")
         return True
