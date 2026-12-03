@@ -110,6 +110,7 @@ class App:
         self.running = True
         self.show_sim_help = False
         self._next_snap = 0.0
+        self._last_tick = 0.0
 
     # ------------------------------------------------------------------- actions
     def quit(self) -> None:
@@ -194,6 +195,10 @@ class App:
             self.snaps.clear()
 
         glitch = self.renderer.draw(self.logical, g, self.audio, now, self.crt)
+        # Terminal typing sound: a soft tick while characters are appearing.
+        if self.renderer.term.take_chars() and now - self._last_tick >= 0.045:
+            self._last_tick = now
+            self.audio.sfx("tick")
         if self.fac.open:
             self.fac.draw(self.logical, self.renderer, now)
             glitch = 0.0                    # keep the console readable

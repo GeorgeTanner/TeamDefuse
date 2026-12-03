@@ -143,6 +143,12 @@ class Facilitator:
             lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
         cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (" KEY IN" if g.captcha.key_on else "")
         lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}")
+        if g.phase == Phase.STANDBY:   # pre-flight check before a session
+            occ = g.hw.slots_occupied()
+            bays = "EMPTY" if not any(occ) else "OCCUPIED " + ",".join(str(i + 1) for i, o in enumerate(occ) if o)
+            dnp = "OK" if now - g.last_dnp_test < 10 else "PRESS TO TEST"
+            faults = [m.name for m in g.bus_modules if not m.online or m.reported == "FAULT"]
+            lines.append(f"PRE-FLIGHT  BAYS {bays}  DNP {dnp}  " + (f"CHECK {','.join(faults)}" if faults else "BOARDS OK"))
         for ln in lines:
             r.t(surf, ln, (x, y), 18, th.fg, glow=False)
             y += 18

@@ -206,6 +206,8 @@ def _noise(seconds: float, vol: float, decay: float, rnd: random.Random, lp: flo
 
 def synth(name: str) -> list[float]:
     rnd = random.Random(name)
+    if name == "tick":       # terminal typing click
+        return _noise(0.010, 0.22, 400, rnd, 0.9)
     if name == "key":
         return _noise(0.025, 0.5, 120, rnd, 0.6)
     if name == "blip":

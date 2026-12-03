@@ -472,7 +472,7 @@ class Game:
         if name == "WIRES":
             m.state = ModState.SOLVED
             m.solved_at = self.t
-            self._emit("solved", module=name, label=m.label, forced=forced, cartridge=False)
+            self._emit("solved", module=name, label=m.label, forced=forced, cartridge=False, attempt="")
             self._win("Manual override complete" + (" (facilitator)" if forced else ""))
             return
         m.state = ModState.SOLVED
@@ -480,7 +480,9 @@ class Game:
         self._log(f"{m.label} solved" + (" (facilitator)" if forced else ""))
         self.ann.sfx("solved")
         self._flash(f"{m.label}: COMPLETE", "ok", 3.0)
-        self._emit("solved", module=name, label=m.label, forced=forced, cartridge=m.cartridge)
+        typed = {"PASSWORD": self.password, "RADIO": self.radio}.get(name)
+        self._emit("solved", module=name, label=m.label, forced=forced, cartridge=m.cartridge,
+                   attempt="" if forced or typed is None else typed.last_attempt)
 
         if name == "PASSWORD":
             self.hw.set_compartment_locked(False)
@@ -733,24 +735,28 @@ class Game:
         if self.phase not in IN_GAME or self.inputs_frozen or self.modules["CAPTCHA"].state != ModState.ACTIVE:
             return
         self.focus = "CAPTCHA"
+        q = self.captcha.current
         res = self.captcha.press(button)
         if res is None:
             return
+        answer = dict(button=self.captcha.buttons[button] if button < len(self.captcha.buttons) else "?",
+                      option=q.options[button] if q and button < len(q.options) else "")
         m = self.modules["CAPTCHA"]
         m.progress = (self.captcha.index, len(self.captcha.questions))
         if res == "wrong":
             self.ann.sfx("error")
             self._flash("IDENTITY MISMATCH", "warn", 1.5)
-            self._emit("captcha", result="wrong", reveal="")
+            self._emit("captcha", result="wrong", reveal="", **answer)
             self._say("captcha_wrong", "low")
         else:
             m.last_progress = self.t
+            self._emit("captcha", result="correct",
+                       reveal=self.captcha.revealed[-1] if self.captcha.revealed else "", **answer)
             if res == "solved":
                 self._module_solved("CAPTCHA")
             else:
                 self.ann.sfx("progress")
                 self._flash("VERIFIED", "ok", 1.2)
-                self._emit("captcha", result="correct", reveal=self.captcha.revealed[-1] if self.captcha.revealed else "")
                 self._say("captcha_correct", "low")
 
     # ---------------------------------------------------------------- code entry
@@ -807,7 +813,7 @@ class Game:
     def _denied(self, entry: CodeEntry, banner: str, trigger: str) -> None:
         self.ann.sfx("error")
         self._flash(banner, "alert", entry.lockout)
-        self._emit("denied", banner=banner, attempts=entry.attempts)
+        self._emit("denied", banner=banner, attempts=entry.attempts, attempt=entry.last_attempt)
         n = entry.attempts
         self._say(f"{trigger}_many" if n >= 5 and n % 3 == 2 else trigger, "low")
 

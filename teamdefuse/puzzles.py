@@ -27,6 +27,7 @@ class CodeEntry:
     attempts: int = 0
     denied_until: float = 0.0
     solved: bool = False
+    last_attempt: str = ""
 
     @classmethod
     def password(cls, cfg) -> "CodeEntry":
@@ -75,6 +76,7 @@ class CodeEntry:
         if not self.accepting(now) or not self.buffer.strip():
             return None
         self.attempts += 1
+        self.last_attempt = self.buffer
         if _norm(self.buffer) == _norm(self.answer):
             self.solved = True
             return True
