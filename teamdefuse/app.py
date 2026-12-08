@@ -89,9 +89,17 @@ class App:
         else:
             w, h = (int(x) for x in args.size.lower().split("x"))
             self.screen = pygame.display.set_mode((w, h))
-        logical = (int(cfg.get_path("display.logical_width", 960)), int(cfg.get_path("display.logical_height", 540)))
+        # Draw at the monitor's native resolution (crisp) unless render_scale asks for less.
+        # The layout is designed on a 960x540 grid and scaled by `scale`.
+        ww, wh = self.screen.get_size()
+        scale = min(ww / 960, wh / 540)
+        rs = cfg.get_path("display.render_scale", "native")
+        if rs != "native":
+            scale = min(scale, float(rs))
+        logical = (round(960 * scale), round(540 * scale))
         self.logical = pygame.Surface(logical).convert()
-        self.theme = Theme(str(cfg.get_path("branding.theme", "green")))
+        self.theme = Theme(str(cfg.get_path("branding.theme", "green")), scale,
+                           float(cfg.get_path("display.glow", 0.3)))
         self.renderer = Renderer(cfg, self.theme)
         self.crt = CRT(logical, self.screen.get_size(), cfg)
         self.fps = int(cfg.get_path("display.fps", 30))
@@ -212,9 +220,7 @@ class App:
 
         r, th = self.renderer, self.theme
         rect = pygame.Rect(10, 36, 330, 26 + 18 * (len(SIM_KEYS) + 3))
-        shade = pygame.Surface(rect.size, pygame.SRCALPHA)
-        shade.fill((0, 0, 0, 230))
-        self.logical.blit(shade, rect)
+        r.shade(self.logical, rect, 230)
         r.box(self.logical, rect, th.warn, title="SIMULATOR (HOLD L-CTRL)", fill=False)
         y = rect.top + 14
         for k, (desc, _) in SIM_KEYS.items():

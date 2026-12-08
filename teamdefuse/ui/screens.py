@@ -1,4 +1,8 @@
-"""Draws every game screen onto the logical (960x540) surface, as a retro operator terminal.
+"""Draws every game screen as a retro operator terminal.
+
+Layout is designed on a 960x540 grid (W, H, FONT, LINE... below) but everything is drawn at
+the screen's native resolution: coordinates are scaled by `self.s` (2.0 on a 1080p
+monitor) and text is rendered antialiased at that size, so it is crisp, not pixel-doubled.
 
 Page-based: each situation (access control, signal decryption, identity verification,
 self-destruct, manual override, ...) is a page that clears the screen and types itself in,
@@ -20,7 +24,7 @@ from .flavour import Flavour
 from .terminal import Line, Terminal
 from .theme import BUTTON_COLOURS, Theme
 
-W, H = 960, 540
+W, H = 960, 540     # layout grid; the real surface is W*s x H*s
 FONT = 28          # all terminal text
 LINE = 30          # line pitch
 X0 = 56            # left margin
@@ -51,26 +55,62 @@ class Renderer:
         self.key: str | None = None
         self.last_now = 0.0
         self.next_alarm = 0.0
+        self.s = theme.scale
 
     # ------------------------------------------------------------------ primitives
+    # All take layout-grid coordinates and draw at native resolution.
+    def P(self, v: float) -> int:
+        return int(round(v * self.s))
+
+    def R(self, rect) -> pygame.Rect:
+        r = pygame.Rect(rect)
+        return pygame.Rect(self.P(r.x), self.P(r.y), self.P(r.w), self.P(r.h))
+
+    def L(self, r: pygame.Rect) -> pygame.Rect:
+        """Native rect back to layout units."""
+        return pygame.Rect(int(r.x / self.s), int(r.y / self.s), int(r.w / self.s), int(r.h / self.s))
+
     def t(self, surf, s, pos, size=FONT, colour=None, anchor="topleft", glow=True, face="vt"):
         img = self.th.text(s, size, colour or self.th.fg, glow, face)
-        r = img.get_rect(**{anchor: pos})
+        r = img.get_rect(**{anchor: (self.P(pos[0]), self.P(pos[1]))})
         surf.blit(img, r)
-        return r
+        return self.L(r)
+
+    def fill(self, surf, colour, rect) -> None:
+        surf.fill(colour, self.R(rect))
+
+    def outline(self, surf, colour, rect, width: int = 1) -> None:
+        pygame.draw.rect(surf, colour, self.R(rect), max(1, self.P(width)))
+
+    def hline(self, surf, colour, x0, x1, y) -> None:
+        pygame.draw.line(surf, colour, (self.P(x0), self.P(y)), (self.P(x1), self.P(y)), max(1, self.P(1)))
+
+    def shade(self, surf, rect, alpha: int = 225) -> None:
+        r = self.R(rect)
+        sh = pygame.Surface(r.size, pygame.SRCALPHA)
+        sh.fill((0, 0, 0, alpha))
+        surf.blit(sh, r)
 
     def box(self, surf, rect, colour=None, title: str = "", fill=True):
         """Plain frame for the facilitator console and simulator help overlays."""
         rect = pygame.Rect(rect)
         c = colour or self.th.dim
         if fill:
-            surf.fill(self.th.panel, rect)
-        pygame.draw.rect(surf, c, rect, 1)
+            self.fill(surf, self.th.panel, rect)
+        self.outline(surf, c, rect)
         if title:
             img = self.th.text(f" {title} ", 18, c if colour else self.th.fg, False)
-            bg = pygame.Rect(rect.left + 14, rect.top - img.get_height() // 2, img.get_width(), img.get_height())
+            bg = img.get_rect(midleft=(self.P(rect.left + 14), self.P(rect.top)))
             surf.fill(self.th.bg, bg)
             surf.blit(img, bg)
+
+    def inverse_text(self, surf, text: str, pos, colour, anchor="midtop", size=FONT, pad=4) -> pygame.Rect:
+        """Dark text on a lit bar (inverse video)."""
+        img = self.th.text(text, size, self.th.bg, False)
+        r = img.get_rect(**{anchor: (self.P(pos[0]), self.P(pos[1]))})
+        surf.fill(colour, r.inflate(self.P(pad * 2), self.P(2)))
+        surf.blit(img, r)
+        return self.L(r)
 
     def col(self, style: str):
         if self.mono and style in ("warn", "alert"):
@@ -82,7 +122,7 @@ class Renderer:
 
     def cursor(self, surf, x: int, y: int, now: float) -> None:
         if self.blink(now, 1.8):
-            pygame.draw.rect(surf, self.th.hi, (x + 2, y + 3, 14, FONT - 4))
+            self.fill(surf, self.th.hi, (x + 3, y + 3, 13, FONT - 5))
 
     # ----------------------------------------------------------------------- frame
     def draw(self, surf: pygame.Surface, game: Game, audio, now: float, crt=None) -> float:
@@ -107,7 +147,7 @@ class Renderer:
             return glitch
         self.draw_page(surf, game, now)
         if game.paused:
-            self.inverse_bar(surf, "TRANSMISSION SUSPENDED", H // 2 - 15)
+            self.inverse_text(surf, "  TRANSMISSION SUSPENDED  ", (W // 2, H // 2 - 15), self.th.hi)
         if key == "simon":
             glitch = max(glitch, 0.2)
         elif game.phase == Phase.WIN:
@@ -198,24 +238,16 @@ class Renderer:
             return None
         th = self.th
         if ln.inverse:
-            img = th.text(f" {ln.text} ", FONT, th.bg, False)
-            r = img.get_rect(midtop=(W // 2, y)) if ln.center else img.get_rect(topleft=(X0, y))
-            surf.fill(self.col(ln.style), r.inflate(8, 0))
-            surf.blit(img, r)
-            return r
+            if ln.center:
+                return self.inverse_text(surf, f" {ln.text} ", (W // 2, y), self.col(ln.style))
+            return self.inverse_text(surf, f" {ln.text} ", (X0, y), self.col(ln.style), "topleft")
         c = self.col(ln.style)
         if ln.swatch:  # CAPTCHA answer: button colour, then the option
-            surf.fill(BUTTON_COLOURS.get(ln.swatch.upper(), th.fg), (X0 + 4, y + 5, 20, 20))
+            self.fill(surf, BUTTON_COLOURS.get(ln.swatch.upper(), th.fg), (X0 + 4, y + 6, 20, 20))
             return self.t(surf, ln.text, (X0 + 40, y), FONT, c)
         if ln.center:
             return self.t(surf, ln.text, (W // 2, y), FONT, c, "midtop")
         return self.t(surf, ln.text, (X0, y), FONT, c)
-
-    def inverse_bar(self, surf, text: str, y: int) -> None:
-        img = self.th.text(f"  {text}  ", FONT, self.th.bg, False)
-        r = img.get_rect(midtop=(W // 2, y))
-        surf.fill(self.th.hi, r)
-        surf.blit(img, r)
 
     def draw_page(self, surf, game: Game, now: float) -> None:
         big = self.key == "finale" and self.timer_visible
@@ -261,11 +293,11 @@ class Renderer:
         th = self.th
         x = self.t(surf, "CARTRIDGES SEATED:", (X0, y), FONT, th.fg).right + 10
         for i in range(game.slot_count):
-            r = pygame.Rect(x, y + 6, 18, 18)
+            r = (x, y + 6, 18, 18)
             if game.slot_locked[i]:
-                surf.fill(th.hi, r)
+                self.fill(surf, th.hi, r)
             else:
-                pygame.draw.rect(surf, th.warn if game.slots[i] and not self.mono else th.dim, r, 2)
+                self.outline(surf, th.warn if game.slots[i] and not self.mono else th.dim, r, 2)
             x += 30
         if not self.timer_visible:
             return
@@ -273,10 +305,7 @@ class Renderer:
         label = f"T-PLUS {fmt_time(-rem)}" if rem < 0 and game.on_zero == "overtime" else \
             f"T-MINUS {fmt_time(max(0, rem))}"
         if rem < 300 and self.blink(now, 1.2):
-            img = th.text(f" {label} ", FONT, th.bg, False)
-            r = img.get_rect(topright=(W - X0, y))
-            surf.fill(th.hi, r)
-            surf.blit(img, r)
+            self.inverse_text(surf, f" {label} ", (W - X0, y), th.hi, "topright")
         else:
             self.t(surf, label, (W - X0, y), FONT, th.hi, "topright")
 

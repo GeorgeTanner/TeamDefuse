@@ -120,9 +120,7 @@ class Facilitator:
         th = r.th
         g = self.game
         rect = pygame.Rect(470, 20, 476, 500)
-        shade = pygame.Surface(rect.size, pygame.SRCALPHA)
-        shade.fill((0, 0, 0, 225))
-        surf.blit(shade, rect)
+        r.shade(surf, rect, 225)
         r.box(surf, rect, th.warn, title="FACILITATOR CONSOLE", fill=False)
         x, y = rect.left + 16, rect.top + 18
         if not self.authed:
@@ -153,7 +151,7 @@ class Facilitator:
             r.t(surf, ln, (x, y), 18, th.fg, glow=False)
             y += 18
         y += 8
-        pygame.draw.line(surf, th.dim, (x, y), (rect.right - 16, y))
+        r.hline(surf, th.dim, x, rect.right - 16, y)
         y += 8
         col = 0
         for a in self.actions:

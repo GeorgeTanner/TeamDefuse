@@ -39,7 +39,7 @@ python -m teamdefuse --sim --windowed --fast
 | `teamdefuse/hardware.py` | Uno Q I/O (slots, locks, latch, CAPTCHA) through the Arduino Bridge. |
 | `teamdefuse/puzzles.py` | Password and CAPTCHA logic (handled on the Q). |
 | `teamdefuse/audio.py` | AI voice queue with priorities, instability tiers, subtitles, synthesised placeholder SFX and ambience. |
-| `teamdefuse/ui/` | Terminal display: `terminal.py` (pages, character-by-character typing), `flavour.py` (everything the terminal types), `screens.py` (which page to show, prompt, status line), CRT post-processing (scanlines, vignette, glitch, static). |
+| `teamdefuse/ui/` | Terminal display: `terminal.py` (pages, character-by-character typing), `flavour.py` (everything the terminal types), `screens.py` (which page to show, prompt, status line; laid out on a 960×540 grid, drawn at native resolution), `theme.py` (antialiased text), `crt.py` (light scanlines, vignette, flicker, glitch, static). |
 | `teamdefuse/facilitator.py` | Override console. |
 | `teamdefuse/sim.py` | Simulated boards and I/O. They use the real protocol, so the game takes the same code path as on hardware. |
 | `config/default.toml` | Every tunable. Put your overrides in `config/local.toml` (git-ignored). |
@@ -154,11 +154,14 @@ cp deploy/teamdefuse.service ~/.config/systemd/user/ && systemctl --user enable 
   F13 by accident. Change it under `keys.do_not_push`.
 * **Audio** goes to the default ALSA/Pulse sink. Select the USB-C 3.5 mm adapter as the default
   output.
-* **Performance:** frames are drawn at 960×540 and scaled up. If the Q can't hold 30 fps at
-  1080p, try these in order:
-  1. Set `display.width/height = 1280/720`; the monitor upscales.
+* **Sharpness and performance:** frames are drawn at the monitor's native resolution
+  (`display.render_scale = "native"`) with antialiased text, so everything is crisp. The CRT
+  look (scanlines, vignette, glow, flicker) is kept light and tunable in `[display]`; set
+  `glow = 0` for razor-sharp text. A frame takes ~5 ms on a laptop. If the Q can't hold
+  30 fps at 1080p, try these in order:
+  1. Set `display.render_scale = 1.5` (or `1.0`): fewer pixels, smoothly scaled up.
   2. Set `display.fps = 25`.
-  3. Turn off `display.scanlines`/`vignette`.
+  3. Set `display.scanlines`/`vignette` to `0`.
 
 ## Open items / to verify on hardware
 

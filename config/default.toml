@@ -13,11 +13,12 @@ monochrome = true               # single-phosphor terminal: warnings shown brigh
 fullscreen     = true
 width          = 0              # 0 = use the monitor's native size
 height         = 0
-logical_width  = 960            # everything is drawn at this size, then scaled up (chunky pixels)
-logical_height = 540
+render_scale   = "native"       # "native" = draw at the monitor's resolution (crisp text).
+                                # A number (e.g. 1.0 = 960x540, scaled up) trades sharpness for speed.
 fps            = 30
-scanlines      = true
-vignette       = true
+scanlines      = 0.18           # scanline darkness 0..1 (0 = off)
+vignette       = 0.35           # corner darkening 0..1 (0 = off)
+glow           = 0.3            # phosphor bloom around text 0..1 (0 = razor sharp)
 flicker        = true
 glitch         = true           # glitch amount rises as the AI becomes unstable
 
