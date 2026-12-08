@@ -58,6 +58,8 @@ class Renderer:
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
         self.mood, self.mood_until = "idle", 0.0
+        self._buffers = ("", "")
+        self.typing_until = 0.0   # the face watches the console while the team types
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -233,6 +235,10 @@ class Renderer:
 
     # --------------------------------------------------------------------- operator
     def update_mood(self, game: Game, now: float) -> None:
+        bufs = (game.password.buffer, game.radio.buffer)
+        if bufs != self._buffers:
+            self._buffers = bufs
+            self.typing_until = now + 2.5
         for kind, data in game.take_feed():
             if kind == "captcha":
                 m = ("happy", 2.5) if data.get("result") == "correct" else ("worried", 2.5)
@@ -256,8 +262,22 @@ class Renderer:
             return "tense"
         return "idle"
 
-    def draw_operator(self, surf, game: Game, now: float, cx: float, feet: float, scale: float = 1.0) -> None:
-        mascot.draw(self, surf, cx, feet, self.current_mood(game, now), now, scale)
+    def draw_operator(self, surf, game: Game, now: float, cx: float, cy: float, radius: float,
+                      console=None, timer=None) -> None:
+        """The face. Its eyes watch the console while the team types, the timer when it is
+        nearly out, and wander otherwise."""
+        look = None
+
+        def toward(p):
+            dx, dy = p[0] - cx, p[1] - cy
+            n = math.hypot(dx, dy) or 1.0
+            return dx / n, dy / n
+
+        if console is not None and now < self.typing_until:
+            look = toward(console)
+        elif timer is not None and game.timer_enabled and 0 < game.remaining < 60:
+            look = toward(timer)
+        mascot.draw(self, surf, cx, cy, radius, self.current_mood(game, now), now, look)
 
     # ------------------------------------------------------------------------ boot
     def draw_boot(self, surf, game: Game, now: float):
@@ -330,7 +350,7 @@ class Renderer:
         tested = now - game.last_dnp_test < 5
         self.t(surf, "DO-NOT-PUSH", (x + 320, y), 20, th.fg, glow=False)
         self.t(surf, "SIGNAL OK" if tested else "PRESS TO TEST", (x + 510, y), 20, th.hi if tested else th.dim, glow=False)
-        self.draw_operator(surf, game, now, 884, 484)
+        self.draw_operator(surf, game, now, 884, 432, 40)
         self.t(surf, "CTRL+SHIFT+M  CONSOLE", (W - 12, H - 8), 16, th.faint, "bottomright", glow=False)
 
     # ----------------------------------------------------------------------- intro
@@ -359,7 +379,7 @@ class Renderer:
         left = max(0.0, game.intro_duration - age)
         self.bar(surf, (80, 470, 800, 18), 1 - left / max(1, game.intro_duration), th.dim, 40)
         self.t(surf, "ARMING SEQUENCE", (80, 448), 20, th.dim, glow=False)
-        self.draw_operator(surf, game, now, 860, 440)
+        self.draw_operator(surf, game, now, 862, 400, 44)
         self.hazard(surf, (0, H - 14, W, 14), th.warn, -now * 0.5)
 
     # --------------------------------------------------------------------- running
@@ -379,7 +399,7 @@ class Renderer:
         self.draw_subsystems(surf, game, now, pygame.Rect(12, 46, 300, 262))
         self.draw_bays(surf, game, now, pygame.Rect(12, 322, 300, 78))
         self.box(surf, (12, 414, 300, 114))
-        self.draw_operator(surf, game, now, 162, 521)
+        self.draw_operator(surf, game, now, 162, 471, 46, console=CONSOLE.center, timer=(637, 105))
         self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
         # One console at a time: after the password, the radio keypad and the CAPTCHA
         # terminal can both be live; whichever the team touched last has the screen.
@@ -524,7 +544,7 @@ class Renderer:
         self.t(surf, f"ABORT CODES ACCEPTED  {done}/{total or '?'}", (W // 2, 290), 24, th.fg, "midtop")
         if self.timer_visible:
             self.t(surf, fmt_time(game.remaining), (W // 2, 330), 44, th.alert, "midtop")
-        self.draw_operator(surf, game, now, W // 2, 528, 1.05)
+        self.draw_operator(surf, game, now, W // 2, 472, 54)
 
     # ---------------------------------------------------------------------- finale
     def draw_finale(self, surf, game: Game, now: float):
@@ -538,7 +558,7 @@ class Renderer:
         if m and not m.online:
             self.t(surf, "OVERRIDE PANEL: NO LINK", (W // 2, 340), 22, th.alert, "midtop")
         self.hazard(surf, (0, 394, W, 10), th.warn, -now * 0.6)
-        self.draw_operator(surf, game, now, W // 2, 528, 1.05)
+        self.draw_operator(surf, game, now, W // 2, 472, 54, timer=(W // 2, 233))
 
     # ---------------------------------------------------------------------- result
     def draw_result(self, surf, game: Game, now: float, win: bool):
@@ -568,7 +588,7 @@ class Renderer:
             self.t(surf, fmt_time(e.t), (cx, cy), 20, th.dim, glow=False)
             for j, ln in enumerate(th.wrap(e.text.upper(), 20, 270)[:2]):
                 self.t(surf, ln, (cx + 62, cy + j * 17), 20, th.fg, glow=False)
-        self.draw_operator(surf, game, now, 62, 514, 0.95)
+        self.draw_operator(surf, game, now, 62, 470, 42)
 
     # ------------------------------------------------------------------- overlays
     def draw_flash(self, surf, game: Game, now: float):

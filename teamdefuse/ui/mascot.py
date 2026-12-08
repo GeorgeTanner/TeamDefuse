@@ -1,168 +1,167 @@
-"""The operator: a small line-drawn mascot (headset, jumpsuit) who reacts to the game.
+"""The operator: an emoji-style face with big eyes that watch the screen.
 
-Drawn from vector primitives in phosphor green, so it stays crisp at any resolution and
-needs no image files. It replaces on-screen AI text: the AI is heard, the operator is seen.
+Drawn from vector primitives in phosphor green, so it is crisp at any size and needs no
+image files. It replaces on-screen AI text: the AI is heard, the face reacts.
+
+The pupils glance around on their own (quick saccades between random points), and the
+renderer can point them somewhere (`look`, a direction in -1..1): at the console while the
+team is typing, up at the timer when it gets urgent.
 
 Moods:
-    idle     thumbs up, gentle bob, blinks
-    happy    both arms up, sparkles             (solve, cartridge seated, code accepted)
-    worried  hand behind head, sweat drop       (wrong code, strike, wrong answer)
-    panic    arms flailing, open mouth, jitter  (self-destruct running)
-    tense    arms folded tight, flat mouth      (finale)
-    cheer    jumping, arms up, big grin         (win)
-    dead     X eyes, smoke                      (lose)
-    wave     waving                             (standby)
+    idle     relaxed smile, looking around, blinks
+    wave     friendly smile with the odd wink              (standby)
+    happy    eyes closed in a grin, sparkles               (solve, cartridge seated)
+    worried  raised brows, wobbly mouth, sweat drop        (wrong code, strike)
+    panic    huge pupils darting, open mouth, sweat, shake (self-destruct)
+    tense    narrowed eyes, frown, flat mouth              (finale, last 5 minutes)
+    cheer    big open grin, bouncing                       (win)
+    dead     X eyes, flat mouth                            (lose)
 """
 from __future__ import annotations
 
 import math
+import random
 
 
-def draw(r, surf, cx: float, feet: float, mood: str, now: float, scale: float = 1.0) -> None:
-    """Draw the operator standing on (cx, feet), in layout units. `r` is the Renderer
-    (its line/circle/arc helpers scale to native resolution)."""
+def _saccade(now: float, period: float, spread: float = 1.0) -> tuple[float, float]:
+    """Stateless glance: hold a random point, then snap quickly to the next."""
+    b = int(now / period)
+    frac = (now / period) - b
+
+    def target(i: int) -> tuple[float, float]:
+        rnd = random.Random(i * 7919)
+        a = rnd.uniform(0, 2 * math.pi)
+        d = rnd.uniform(0.15, 1.0) * spread
+        return math.cos(a) * d, math.sin(a) * d * 0.7
+
+    p0, p1 = target(b - 1), target(b)
+    k = min(1.0, frac / 0.08)                 # 80 ms snap, like a real eye movement
+    return p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k
+
+
+def draw(r, surf, cx: float, cy: float, R: float, mood: str, now: float,
+         look: tuple[float, float] | None = None) -> None:
+    """Draw the face centred on (cx, cy) with radius R (layout units)."""
     th = r.th
-    fg, bg, dim = th.fg, th.bg, th.dim
-    k = scale
-    lw = 2.2 * k
+    fg, bg, hi, dim = th.fg, th.bg, th.hi, th.dim
+    lw = max(1.6, R * 0.055)
 
-    # body motion
-    bob = math.sin(now * 2.2) * 1.2 * k
-    dx = 0.0
+    # whole-face motion
     if mood == "cheer":
-        bob = -abs(math.sin(now * 5.0)) * 9 * k
+        cy -= abs(math.sin(now * 5.0)) * R * 0.18
     elif mood == "panic":
-        bob = math.sin(now * 17) * 1.5 * k
-        dx = math.sin(now * 23) * 1.5 * k
-    elif mood == "dead":
-        bob = 0.0
-    x0, y0 = cx + dx, feet + bob
-
-    def P(x, y):
-        return (x0 + x * k, y0 + y * k)
-
-    # legs + shoes
-    r.line(surf, fg, P(-6, -28), P(-9, -2), lw)
-    r.line(surf, fg, P(6, -28), P(9, -2), lw)
-    r.line(surf, fg, P(-14, -1), P(-7, -1), lw)
-    r.line(surf, fg, P(7, -1), P(14, -1), lw)
-
-    # jumpsuit
-    r.rounded(surf, bg, fg, (x0 - 13 * k, y0 - 58 * k, 26 * k, 31 * k), 6 * k, lw)
-    r.line(surf, dim, P(-12, -35), P(12, -35), lw * 0.7)          # belt
-    r.circle(surf, fg, P(-5, -50), 2.2 * k, 0)                     # badge
-    r.line(surf, dim, P(3, -56), P(3, -37), lw * 0.6)              # zip
-
-    # arms (shoulders at y -54)
-    L, R = P(-12, -53), P(12, -53)
-    if mood in ("happy", "cheer"):
-        for side in (-1, 1):
-            hand = P(side * 24, -78 + math.sin(now * 8 + side) * 2)
-            r.line(surf, fg, P(side * 12, -53), hand, lw)
-            r.circle(surf, fg, hand, 3 * k, 0)
-    elif mood == "panic":
-        for side in (-1, 1):
-            a = math.sin(now * 14 + side * 1.7) * 0.6
-            hand = (P(side * 12, -53)[0] + side * 16 * k * math.cos(a),
-                    P(side * 12, -53)[1] - 22 * k * abs(math.cos(a)) - 6 * k)
-            r.line(surf, fg, P(side * 12, -53), hand, lw)
-            r.circle(surf, fg, hand, 3 * k, 0)
-    elif mood == "worried":
-        r.line(surf, fg, L, P(-17, -34), lw)                          # left arm down
-        r.circle(surf, fg, P(-17, -33), 3 * k, 0)
-        r.line(surf, fg, R, P(22, -66), lw)                           # right hand behind head
-        r.line(surf, fg, P(22, -66), P(14, -82), lw)
-        r.circle(surf, fg, P(14, -82), 3 * k, 0)
-    elif mood == "tense":
-        r.line(surf, fg, L, P(-15, -42), lw)
-        r.line(surf, fg, P(-15, -42), P(8, -44), lw)                  # folded across chest
-        r.line(surf, fg, R, P(15, -46), lw)
-        r.line(surf, fg, P(15, -46), P(-8, -48), lw)
-    elif mood == "dead":
-        r.line(surf, fg, L, P(-16, -30), lw)
-        r.line(surf, fg, R, P(16, -30), lw)
-    elif mood == "wave":
-        r.line(surf, fg, L, P(-17, -34), lw)
-        r.circle(surf, fg, P(-17, -33), 3 * k, 0)
-        a = math.sin(now * 6) * 0.45
-        elbow = P(26, -58)
-        hand = (elbow[0] + 7 * k + 6 * k * math.sin(a), elbow[1] - 14 * k * math.cos(a))
-        r.line(surf, fg, R, elbow, lw)
-        r.line(surf, fg, elbow, hand, lw)
-        r.circle(surf, fg, hand, 3.2 * k, 0)
-    else:  # idle: thumbs up
-        r.line(surf, fg, L, P(-17, -34), lw)
-        r.circle(surf, fg, P(-17, -33), 3 * k, 0)
-        r.line(surf, fg, R, P(22, -46), lw)
-        r.line(surf, fg, P(22, -46), P(23, -60), lw)
-        r.circle(surf, fg, P(23, -61), 3.4 * k, 0)
-        r.line(surf, fg, P(23, -63), P(23, -70), lw)                  # thumb
-
-    # head
-    hc = P(0, -74)
-    r.circle(surf, bg, hc, 15.5 * k, 0)
-    r.circle(surf, fg, hc, 15.5 * k, lw)
-    # headset: band, ear cups, mic
-    r.arc(surf, fg, (hc[0] - 18 * k, hc[1] - 19 * k, 36 * k, 36 * k), math.radians(15), math.radians(165), lw)
-    r.circle(surf, fg, P(-16.5, -73), 4 * k, 0)
-    r.circle(surf, fg, P(16.5, -73), 4 * k, 0)
-    r.line(surf, fg, P(-15, -69), P(-7, -63), lw * 0.8)
-    r.circle(surf, fg, P(-6, -63), 1.8 * k, 0)
+        cx += math.sin(now * 31) * R * 0.04
+        cy += math.sin(now * 23) * R * 0.03
+    else:
+        cy += math.sin(now * 1.8) * R * 0.025
 
     # face
-    blink = (now % 3.7) < 0.13
-    ey = -77
-    if mood == "dead":
-        for ex in (-6, 6):
-            r.line(surf, fg, P(ex - 3, ey - 3), P(ex + 3, ey + 3), lw * 0.8)
-            r.line(surf, fg, P(ex - 3, ey + 3), P(ex + 3, ey - 3), lw * 0.8)
-    elif mood in ("happy", "cheer"):
-        for ex in (-6, 6):                                             # ^ ^ eyes
-            r.line(surf, fg, P(ex - 3, ey + 1), P(ex, ey - 2), lw * 0.8)
-            r.line(surf, fg, P(ex, ey - 2), P(ex + 3, ey + 1), lw * 0.8)
-    elif blink and mood not in ("panic",):
-        for ex in (-6, 6):
-            r.line(surf, fg, P(ex - 3, ey), P(ex + 3, ey), lw * 0.8)
-    else:
-        er = 3.0 if mood == "panic" else 2.2
-        for ex in (-6, 6):
-            r.circle(surf, fg, P(ex, ey), er * k, 0)
-    if mood == "worried":                                              # raised brows
-        r.line(surf, fg, P(-9, -83), P(-3, -85), lw * 0.7)
-        r.line(surf, fg, P(3, -85), P(9, -83), lw * 0.7)
-    if mood == "tense":                                                # frown brows
-        r.line(surf, fg, P(-9, -84), P(-3, -82), lw * 0.7)
-        r.line(surf, fg, P(3, -82), P(9, -84), lw * 0.7)
+    r.circle(surf, th.panel, (cx, cy), R, 0)
+    r.circle(surf, fg, (cx, cy), R, lw)
 
-    my = -68
-    if mood in ("happy", "cheer", "idle", "wave"):
-        w = 7 if mood != "cheer" else 8
-        r.arc(surf, fg, (x0 - w * k, y0 + (my - 7) * k, 2 * w * k, 9 * k), math.radians(200), math.radians(340), lw * 0.8)
+    # where the eyes point
+    if look is not None and mood not in ("dead", "panic"):
+        lx, ly = look
+        jx, jy = _saccade(now, 0.9, 0.15)      # tiny jitter while watching
+        lx, ly = lx + jx, ly + jy
     elif mood == "panic":
-        r.circle(surf, fg, P(0, my + 1), 3.2 * k, lw * 0.8)
+        lx, ly = _saccade(now, 0.35, 1.0)      # darting
     elif mood == "worried":
-        pts = [P(-5, my), P(-2, my - 1.5), P(1, my), P(4, my - 1.5)]
-        for a, b in zip(pts, pts[1:]):
-            r.line(surf, fg, a, b, lw * 0.7)
+        lx, ly = _saccade(now, 1.6, 0.6)
+        ly = 0.5 + ly * 0.3                    # glancing down
     else:
-        r.line(surf, fg, P(-4, my), P(4, my), lw * 0.8)
+        lx, ly = _saccade(now, 2.2, 1.0)
+    n = math.hypot(lx, ly)
+    if n > 1:
+        lx, ly = lx / n, ly / n
+
+    # eyes
+    ew, eh = R * 0.30, R * 0.38                # half-width / half-height of each eye
+    ey = cy - R * 0.14
+    blink = (now % 4.1) < 0.12 and mood not in ("panic", "dead")
+    wink = mood == "wave" and (now % 6.0) < 0.35
+    for side in (-1, 1):
+        ex = cx + side * R * 0.36
+        rect = (ex - ew, ey - eh, 2 * ew, 2 * eh)
+        if mood == "dead":
+            s = ew * 0.75
+            r.line(surf, fg, (ex - s, ey - s), (ex + s, ey + s), lw * 1.2)
+            r.line(surf, fg, (ex - s, ey + s), (ex + s, ey - s), lw * 1.2)
+            continue
+        if mood in ("happy", "cheer"):         # ^ ^ closed, smiling eyes
+            r.arc(surf, fg, (ex - ew * 0.8, ey - eh * 0.2, ew * 1.6, eh * 1.2),
+                  math.radians(20), math.radians(160), lw * 1.3)
+            continue
+        if blink or (wink and side == 1):
+            r.line(surf, fg, (ex - ew * 0.8, ey + eh * 0.1), (ex + ew * 0.8, ey + eh * 0.1), lw * 1.2)
+            continue
+        # eye white + outline
+        pygame_ellipse(r, surf, hi if mood != "tense" else dim, rect)
+        pygame_ellipse(r, surf, bg, (rect[0] + lw * 0.6, rect[1] + lw * 0.6,
+                                     rect[2] - lw * 1.2, rect[3] - lw * 1.2))
+        # pupil
+        pr = R * (0.17 if mood == "panic" else 0.13)
+        px = ex + lx * (ew - pr - lw)
+        py = ey + ly * (eh - pr - lw)
+        r.circle(surf, hi, (px, py), pr, 0)
+        r.circle(surf, bg, (px - pr * 0.35, py - pr * 0.35), pr * 0.3, 0)   # glint
+        if mood == "tense":                    # heavy upper lids: narrowed eyes
+            r.fill(surf, th.panel, (ex - ew - 1, ey - eh - 1, 2 * ew + 2, eh * 0.85))
+            r.line(surf, fg, (ex - ew, ey - eh * 0.15), (ex + ew, ey - eh * 0.15), lw * 1.2)
+
+    # brows (inner end raised = worried/panic, inner end lowered = tense/angry)
+    by = ey - eh - R * 0.07
+    bw = ew * 0.65
+    for side in (-1, 1):
+        bx = cx + side * R * 0.36
+        inner, outer = bx - side * bw, bx + side * bw
+        if mood in ("worried", "panic"):
+            lift = R * (0.06 if mood == "panic" else 0.02)
+            r.line(surf, fg, (inner, by - lift - R * 0.07), (outer, by - lift + R * 0.03), lw)
+        elif mood == "tense":
+            r.line(surf, fg, (inner, by + R * 0.09), (outer, by - R * 0.02), lw * 1.2)
+
+    # mouth
+    my = cy + R * 0.42
+    mw = R * 0.36
+    if mood in ("idle", "wave"):
+        r.arc(surf, fg, (cx - mw, my - R * 0.22, 2 * mw, R * 0.3), math.radians(200), math.radians(340), lw)
+    elif mood == "happy":
+        r.arc(surf, fg, (cx - mw * 1.1, my - R * 0.3, 2.2 * mw, R * 0.42), math.radians(190), math.radians(350), lw * 1.2)
+    elif mood == "cheer":                       # open D-shaped grin
+        pts = [(cx - mw * 1.1, my - R * 0.1)]
+        for i in range(13):
+            a = math.radians(180 + 180 * i / 12)
+            pts.append((cx + math.cos(a) * mw * 1.1, my - R * 0.1 - math.sin(a) * R * 0.32))
+        r.polygon(surf, hi, pts)
+    elif mood == "panic":
+        o = R * 0.14 + abs(math.sin(now * 9)) * R * 0.04
+        r.circle(surf, bg, (cx, my), o, 0)
+        r.circle(surf, fg, (cx, my), o, lw)
+    elif mood == "worried":
+        pts = [(cx - mw + i * mw / 3, my + (R * 0.04 if i % 2 else -R * 0.04)) for i in range(7)]
+        for a, b in zip(pts, pts[1:]):
+            r.line(surf, fg, a, b, lw)
+    elif mood == "dead":
+        r.line(surf, fg, (cx - mw * 0.8, my), (cx + mw * 0.8, my), lw * 1.2)
+    else:  # tense
+        r.line(surf, fg, (cx - mw * 0.7, my + R * 0.02), (cx + mw * 0.7, my - R * 0.02), lw * 1.2)
 
     # extras
+    if mood in ("worried", "panic"):           # sweat drop sliding down the temple
+        t = (now * (1.6 if mood == "panic" else 0.8)) % 1.0
+        dx, dy = cx + R * 0.78, cy - R * 0.45 + t * R * 0.5
+        s = R * 0.09
+        r.polygon(surf, hi, [(dx, dy - s * 1.8), (dx - s, dy), (dx + s, dy)])
+        r.circle(surf, hi, (dx, dy + s * 0.2), s, 0)
     if mood == "happy":
-        for i, (sx, sy) in enumerate(((-30, -90), (30, -84), (-26, -58))):
-            s = 3 + 2 * abs(math.sin(now * 5 + i))
-            c = P(sx, sy)
-            r.line(surf, th.hi, (c[0] - s * k, c[1]), (c[0] + s * k, c[1]), lw * 0.7)
-            r.line(surf, th.hi, (c[0], c[1] - s * k), (c[0], c[1] + s * k), lw * 0.7)
-    elif mood == "worried":
-        c = P(19, -86 + (now * 12) % 8)                                # sweat drop
-        r.polygon(surf, th.hi, [(c[0], c[1] - 4 * k), (c[0] - 2.5 * k, c[1] + 1 * k), (c[0] + 2.5 * k, c[1] + 1 * k)])
-        r.circle(surf, th.hi, (c[0], c[1] + 1.2 * k), 2.5 * k, 0)
-    elif mood == "dead":
-        for i in range(3):                                             # smoke wisps
-            t = (now * 0.8 + i / 3) % 1.0
-            base = P(-8 + i * 8, -91 - t * 12)
-            for j in range(3):
-                a = (base[0] + math.sin(now * 3 + i + j) * 3 * k, base[1] - j * 4 * k)
-                b = (base[0] + math.sin(now * 3 + i + j + 1) * 3 * k, base[1] - (j + 1) * 4 * k)
-                r.line(surf, dim, a, b, lw * 0.7)
+        for i, (sx, sy) in enumerate(((-1.25, -0.8), (1.25, -0.6), (1.15, 0.75))):
+            s = R * (0.07 + 0.05 * abs(math.sin(now * 5 + i)))
+            p = (cx + sx * R, cy + sy * R)
+            r.line(surf, hi, (p[0] - s, p[1]), (p[0] + s, p[1]), lw * 0.8)
+            r.line(surf, hi, (p[0], p[1] - s), (p[0], p[1] + s), lw * 0.8)
+
+
+def pygame_ellipse(r, surf, colour, rect) -> None:
+    import pygame
+    pygame.draw.ellipse(surf, colour, r.R(rect))
