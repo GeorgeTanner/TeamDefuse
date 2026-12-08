@@ -54,14 +54,14 @@ python -m teamdefuse --sim --windowed --fast
 2. **STANDBY** shows a pre-flight check for the facilitator: board links, cartridge bays empty,
    and a DO NOT PUSH test. Start the game from the console with `S`.
 3. **INTRO** plays the AI briefing, then the clock starts. Password and Lightboard are enabled.
-   Every clue lives in the **operator manual**. The screen is a retro operator terminal
-   made of pages: each situation (access control, signal decryption, identity
-   verification, self-destruct, manual override, mission log) clears the screen and types
-   itself in, character by character, with a ticking sound. A centred header, a status
-   line (cartridges seated + countdown) and a `>` prompt with a block cursor. Events type
-   a few lines onto the current page (a short burst of system output when something is
-   solved). No on-screen commentary (the AI is heard, not read) and no solving help. All
-   wording: `teamdefuse/ui/flavour.py`. `branding.monochrome = false` allows red alerts.
+   Every clue lives in the **operator manual**. The screen is a retro operator terminal:
+   the countdown sits large and alone across the top of every page; under it, each
+   situation (access control, signal decryption, identity verification, self-destruct,
+   manual override, mission log) clears the screen and runs like a terminal session: a
+   command typed at the prompt (`> RUN SIGDEC`), the system's `>>` responses, indented raw
+   output, and a `>` prompt with a block cursor. Everything types in character by character
+   with a ticking sound. No names (company, AI, unit) on screen, no on-screen commentary
+   (the AI is heard, not read) and no solving help. All wording: `teamdefuse/ui/flavour.py`.
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches

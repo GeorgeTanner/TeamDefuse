@@ -1,7 +1,7 @@
 """Page-based typing terminal, in the style of a retro operator terminal.
 
-Every line types out character by character. A page clears the screen and types a pinned,
-centred header first; body lines follow and scroll under the header if the page gets long.
+Every line types out character by character. A page clears the screen, types a command at
+the prompt and the program's banner (pinned header); body lines follow and scroll under the header if the page gets long.
 The renderer shows the live input prompt only once everything queued has finished typing.
 """
 from __future__ import annotations
@@ -65,12 +65,13 @@ class Terminal:
         finally:
             self._building = False
 
-    def page(self, title: str, subtitle: str, cps: float = 140.0) -> None:
-        """Clear the screen and type a pinned header (2 centred lines + 2 reserved rows)."""
+    def page(self, command: str, banner: str, cps: float = 140.0) -> None:
+        """Clear the screen and start a session: the command is typed at the prompt at
+        human speed, the program banner answers, then a row for the live status line."""
         self.queue.append(Item("clear", page=self._building))
-        self.say(title, "hi", cps, 0.05, center=True, pinned=True)
-        self.say(subtitle, "fg", cps, 0.05, center=True, pinned=True)
-        self.say("", pinned=True, cps=INSTANT)      # row for the live status line
+        self.say(f"> {command}", "fg", 28.0, 0.35, pinned=True)
+        self.say(f">> {banner}", "hi", cps, 0.1, pinned=True)
+        self.say("", pinned=True, cps=INSTANT)      # live status row (cartridges)
         self.say("", pinned=True, cps=INSTANT)
 
     def run(self, items: list[Item]) -> None:

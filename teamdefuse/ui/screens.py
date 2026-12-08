@@ -28,9 +28,10 @@ W, H = 960, 540     # layout grid; the real surface is W*s x H*s
 FONT = 28          # all terminal text
 LINE = 30          # line pitch
 X0 = 56            # left margin
-Y0 = 22            # top margin
+TIMER = 84         # countdown size: alone in a band across the top of every page
+BAND = 112         # height of that band (layout units)
+Y0 = BAND + 10     # terminal text starts under the band
 ROWS = (H - Y0 - 12) // LINE
-BIG = 120          # finale countdown
 
 
 def fmt_time(sec: float) -> str:
@@ -45,8 +46,6 @@ class Renderer:
         self.cfg = cfg
         self.th = theme
         self.rng = random.Random()
-        self.corp = str(cfg.get_path("branding.corp", ""))
-        self.ai = str(cfg.get_path("branding.ai_name", "AI"))
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.mono = bool(cfg.get_path("branding.monochrome", True))
         self.term = Terminal(wrap=lambda s: theme.wrap(s, FONT, W - 2 * X0))
@@ -145,6 +144,7 @@ class Renderer:
         if game.phase == Phase.BOOT:
             self.draw_boot(surf, game, now)
             return glitch
+        self.draw_timer(surf, game, now)
         self.draw_page(surf, game, now)
         if game.paused:
             self.inverse_text(surf, "  TRANSMISSION SUSPENDED  ", (W // 2, H // 2 - 15), self.th.hi)
@@ -250,8 +250,8 @@ class Renderer:
         return self.t(surf, ln.text, (X0, y), FONT, c)
 
     def draw_page(self, surf, game: Game, now: float) -> None:
-        big = self.key == "finale" and self.timer_visible
-        head, body = self.term.visible(ROWS - (4 if big else 1))
+        no_prompt = self.key in ("intro", "simon", "win", "lose")
+        head, body = self.term.visible(ROWS if no_prompt else ROWS - 1)
         y = Y0
         for ln in head:
             self.draw_line(surf, ln, y, now)
@@ -274,12 +274,6 @@ class Renderer:
         key = self.key or ""
         if key in ("intro", "simon", "win", "lose"):
             return
-        if key == "finale":
-            if self.timer_visible:
-                rem = max(0.0, game.remaining)
-                if rem >= 60 or self.blink(now, 2):
-                    self.t(surf, fmt_time(rem), (W // 2, y + 10), BIG, self.th.hi, "midtop")
-            return
         text = "> "
         entry = game.radio if key == "radio" else game.password if key == "password" else None
         if entry is not None:
@@ -290,8 +284,9 @@ class Renderer:
         self.cursor(surf, r.right, y, now)
 
     def status_line(self, surf, game: Game, y: int, now: float) -> None:
+        """>> CARTRIDGES SEATED [#][#][ ]  (live, on the row reserved in the page header)"""
         th = self.th
-        x = self.t(surf, "CARTRIDGES SEATED:", (X0, y), FONT, th.fg).right + 10
+        x = self.t(surf, ">> CARTRIDGES SEATED", (X0, y), FONT, th.fg).right + 14
         for i in range(game.slot_count):
             r = (x, y + 6, 18, 18)
             if game.slot_locked[i]:
@@ -299,29 +294,41 @@ class Renderer:
             else:
                 self.outline(surf, th.warn if game.slots[i] and not self.mono else th.dim, r, 2)
             x += 30
+
+    def draw_timer(self, surf, game: Game, now: float) -> None:
+        """The countdown, large and alone, centred across the top of every page."""
         if not self.timer_visible:
             return
-        rem = game.remaining
-        label = f"T-PLUS {fmt_time(-rem)}" if rem < 0 and game.on_zero == "overtime" else \
-            f"T-MINUS {fmt_time(max(0, rem))}"
-        if rem < 300 and self.blink(now, 1.2):
-            self.inverse_text(surf, f" {label} ", (W - X0, y), th.hi, "topright")
+        th = self.th
+        if game.phase == Phase.STANDBY:
+            rem, live = game.duration, False          # armed but not counting yet
         else:
-            self.t(surf, label, (W - X0, y), FONT, th.hi, "topright")
+            rem, live = game.remaining, game.phase in (Phase.RUNNING, Phase.FINALE)
+        # Counts down to 00:00; with timer.on_zero = "overtime" it then counts up as +MM:SS.
+        label = fmt_time(rem) if rem < 0 and game.on_zero == "overtime" else fmt_time(max(0.0, rem))
+        y = (BAND - TIMER) // 2 + 4
+        if live and 0 < rem < 300:                     # last five minutes: inverse, blinking
+            if self.blink(now, 1.2):
+                self.inverse_text(surf, f" {label} ", (W // 2, y), th.hi, "midtop", TIMER, pad=10)
+            else:
+                self.t(surf, label, (W // 2, y), TIMER, th.hi, "midtop")
+        else:
+            self.t(surf, label, (W // 2, y), TIMER, th.hi if live else th.dim, "midtop")
+        self.hline(surf, th.faint, X0, W - X0, BAND)
 
     # ----------------------------------------------------------------------- boot
     def draw_boot(self, surf, game: Game, now: float):
         age = now - game.phase_since
         th = self.th
         lines: list[tuple[float, str, str | None]] = [
-            (0.0, f"{self.corp} BIOS REV 4.11", None),
+            (0.0, "BIOS REV 4.11", None),
             (0.4, f"MEMORY TEST {min(65536, int(age * 30000)):>6}K", "OK" if age > 2.2 else None),
             (1.4, "PHOSPHOR CALIBRATION", "OK" if age > 1.8 else None),
-            (2.0, f"LOADING {self.ai}", "OK" if age > 3.0 else None),
+            (2.0, "LOADING CORE", "OK" if age > 3.0 else None),
             (2.6, "CARTRIDGE BAY ACTUATORS", "OK" if age > 3.2 else None),
             (3.2, "SUBSYSTEM LINKS:", None),
         ]
-        y = Y0
+        y = 22
         for at, text, status in lines:
             if age < at:
                 break
