@@ -3,6 +3,9 @@
 # Times are in seconds.
 
 [branding]
+client     = ""                 # team / company name: header shows TEAMDEFUSE // <CLIENT>.
+                                # Can also be typed before a session: facilitator console, [N].
+# corp / ai_name / unit_name are only used in the AI's voice lines, never on screen.
 corp       = "ORREY-VANCE INDUSTRIAL"
 ai_name    = "CUSTODIAN"
 unit_name  = "CONTAINMENT UNIT V-730"
@@ -157,4 +160,5 @@ module_timeout = 20             # stop waiting for modules after this
 [persist]
 snapshot_file = "~/.local/state/teamdefuse/snapshot.json"
 log_dir       = "~/.local/state/teamdefuse/logs"
-resume_window = 1800            # a snapshot older than this is not offered for resume
+resume_window = 1800
+client_name_file = "~/.local/state/teamdefuse/client_name.txt"   # name typed in the console            # a snapshot older than this is not offered for resume

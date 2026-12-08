@@ -39,7 +39,7 @@ python -m teamdefuse --sim --windowed --fast
 | `teamdefuse/hardware.py` | Uno Q I/O (slots, locks, latch, CAPTCHA) through the Arduino Bridge. |
 | `teamdefuse/puzzles.py` | Password and CAPTCHA logic (handled on the Q). |
 | `teamdefuse/audio.py` | AI voice queue with priorities, instability tiers, subtitles, synthesised placeholder SFX and ambience. |
-| `teamdefuse/ui/` | Terminal display: `terminal.py` (pages, character-by-character typing), `flavour.py` (everything the terminal types), `screens.py` (which page to show, prompt, status line; laid out on a 960×540 grid, drawn at native resolution), `theme.py` (antialiased text), `crt.py` (light scanlines, vignette, flicker, glitch, static). |
+| `teamdefuse/ui/` | `screens.py` (all screens; laid out on a 960×540 grid, drawn at native resolution), `mascot.py` (the operator character and its moods), `theme.py` (antialiased text), `crt.py` (light scanlines, vignette, flicker, glitch, static). |
 | `teamdefuse/facilitator.py` | Override console. |
 | `teamdefuse/sim.py` | Simulated boards and I/O. They use the real protocol, so the game takes the same code path as on hardware. |
 | `config/default.toml` | Every tunable. Put your overrides in `config/local.toml` (git-ignored). |
@@ -54,14 +54,12 @@ python -m teamdefuse --sim --windowed --fast
 2. **STANDBY** shows a pre-flight check for the facilitator: board links, cartridge bays empty,
    and a DO NOT PUSH test. Start the game from the console with `S`.
 3. **INTRO** plays the AI briefing, then the clock starts. Password and Lightboard are enabled.
-   Every clue lives in the **operator manual**. The screen is a retro operator terminal:
-   the countdown sits large and alone across the top of every page; under it, each
-   situation (access control, signal decryption, identity verification, self-destruct,
-   manual override, mission log) clears the screen and runs like a terminal session: a
-   command typed at the prompt (`> RUN SIGDEC`), the system's `>>` responses, indented raw
-   output, and a `>` prompt with a block cursor. Everything types in character by character
-   with a ticking sound. No names (company, AI, unit) on screen, no on-screen commentary
-   (the AI is heard, not read) and no solving help. All wording: `teamdefuse/ui/flavour.py`.
+   Every clue lives in the **operator manual**, so the screen gives no solving help. The
+   display is the boxed green-CRT layout: header `TEAMDEFUSE // <TEAM OR COMPANY NAME>`
+   (set `branding.client`, or type it before a session in the facilitator console with
+   `N`), subsystems, cartridge bays, the detonation timer and one console. No AI text on
+   screen (the AI is heard); a small line-drawn operator mascot reacts instead (thumbs up,
+   cheers on a solve, sweats on a mistake, panics during the self-destruct, ...).
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches

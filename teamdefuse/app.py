@@ -108,7 +108,17 @@ class App:
         self.audio = Audio(cfg)
         self.game = Game(cfg, self.bus, self.hw, self.audio)
         self.snaps = Snapshots(cfg.expand("persist.snapshot_file"), float(cfg.get_path("persist.resume_window", 1800)))
-        self.fac = Facilitator(self.game, cfg, self.quit, self.resume, lambda: self.snaps.load() is not None, self.audio)
+        # Team / company name: TEAMDEFUSE // <NAME>. Config default, overridden by the name
+        # last typed in the facilitator console (kept across restarts).
+        self.name_file = cfg.expand("persist.client_name_file", "~/.local/state/teamdefuse/client_name.txt")
+        try:
+            saved = self.name_file.read_text().strip()
+            if saved:
+                self.renderer.set_client(saved)
+        except OSError:
+            pass
+        self.fac = Facilitator(self.game, cfg, self.quit, self.resume, lambda: self.snaps.load() is not None,
+                               self.audio, set_name=self.set_client_name, get_name=lambda: self.renderer.client)
         self.dnp_keys = set()
         for name in cfg.get_path("keys.do_not_push", ["f13"]):
             try:
@@ -123,6 +133,15 @@ class App:
     # ------------------------------------------------------------------- actions
     def quit(self) -> None:
         self.running = False
+
+    def set_client_name(self, name: str) -> None:
+        self.renderer.set_client(name)
+        try:
+            self.name_file.parent.mkdir(parents=True, exist_ok=True)
+            self.name_file.write_text(self.renderer.client)
+        except OSError as e:
+            log.warning("cannot save team name: %s", e)
+        log.info("team/company name set to %r", self.renderer.client)
 
     def resume(self) -> bool:
         snap = self.snaps.load()
@@ -204,7 +223,7 @@ class App:
 
         glitch = self.renderer.draw(self.logical, g, self.audio, now, self.crt)
         # Terminal typing sound: a soft tick while characters are appearing.
-        if self.renderer.term.take_chars() and now - self._last_tick >= 0.045:
+        if self.renderer.take_chars() and now - self._last_tick >= 0.045:
             self._last_tick = now
             self.audio.sfx("tick")
         if self.fac.open:

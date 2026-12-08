@@ -23,8 +23,13 @@ class Action:
 
 class Facilitator:
     def __init__(self, game: Game, cfg, on_quit: Callable[[], None], on_resume: Callable[[], bool],
-                 can_resume: Callable[[], bool], audio=None) -> None:
+                 can_resume: Callable[[], bool], audio=None,
+                 set_name: Callable[[str], None] | None = None, get_name: Callable[[], str] | None = None) -> None:
         self.game = game
+        self.set_name = set_name
+        self.get_name = get_name or (lambda: "")
+        self.name_mode = False
+        self.name_buf = ""
         self.pin = str(cfg.get_path("facilitator.pin", "") or "")
         self.open = False
         self.authed = False
@@ -36,6 +41,7 @@ class Facilitator:
         ig = lambda: g.phase in IN_GAME  # noqa: E731
         self.actions = [
             Action("S", "START GAME", g.start_game, lambda: g.phase == Phase.STANDBY),
+            Action("N", "SET TEAM / COMPANY NAME", self._start_name, lambda: g.phase not in IN_GAME and set_name is not None),
             Action("I", "SKIP INTRO", g.skip_intro, lambda: g.phase == Phase.INTRO),
             Action("V", "RESUME LAST SESSION", on_resume, lambda: g.phase == Phase.STANDBY and can_resume()),
             Action("P", "PAUSE / RESUME", g.toggle_pause, ig),
@@ -72,7 +78,29 @@ class Facilitator:
         elif not self.open:
             self.authed = False
 
+    def _start_name(self) -> None:
+        self.name_mode = True
+        self.name_buf = self.get_name()
+
+    def _name_key(self, ev: pygame.event.Event) -> None:
+        """Typing the team/company name shown as TEAMDEFUSE // <NAME>."""
+        if ev.key == pygame.K_ESCAPE:
+            self.name_mode = False
+            self.message = "NAME UNCHANGED"
+        elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.name_mode = False
+            if self.set_name:
+                self.set_name(self.name_buf)
+            self.message = f"NAME SET: {self.name_buf.upper() or '(NONE)'}"
+        elif ev.key == pygame.K_BACKSPACE:
+            self.name_buf = self.name_buf[:-1]
+        elif ev.unicode and (ev.unicode.isalnum() or ev.unicode in " &-.'") and len(self.name_buf) < 28:
+            self.name_buf += ev.unicode.upper()
+
     def handle_key(self, ev: pygame.event.Event) -> None:
+        if self.name_mode:
+            self._name_key(ev)
+            return
         if ev.key == pygame.K_ESCAPE:
             self.toggle()
             return
@@ -114,6 +142,8 @@ class Facilitator:
             self.message = f"FAILED: {e}"
         if a.key in ("S", "R", "V", "Q"):
             self.open = False
+        if a.key == "N":
+            self.message = "TYPE NAME, [ENTER] SAVE, [ESC] CANCEL"
 
     # ---------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, r, now: float) -> None:
@@ -147,9 +177,15 @@ class Facilitator:
             dnp = "OK" if now - g.last_dnp_test < 10 else "PRESS TO TEST"
             faults = [m.name for m in g.bus_modules if not m.online or m.reported == "FAULT"]
             lines.append(f"PRE-FLIGHT  BAYS {bays}  DNP {dnp}  " + (f"CHECK {','.join(faults)}" if faults else "BOARDS OK"))
+        lines.append(f"NAME     TEAMDEFUSE // {self.get_name() or '(NOT SET)'}")
         for ln in lines:
             r.t(surf, ln, (x, y), 18, th.fg, glow=False)
             y += 18
+        if self.name_mode:
+            y += 6
+            cur = "_" if (now * 2) % 1 < 0.5 else " "
+            r.t(surf, f"NEW NAME: {self.name_buf}{cur}", (x, y), 22, th.warn, glow=False)
+            y += 22
         y += 8
         r.hline(surf, th.dim, x, rect.right - 16, y)
         y += 8

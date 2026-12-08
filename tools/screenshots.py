@@ -22,6 +22,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     app = App(parse_args(["--sim", "--windowed", "--size", "1920x1080", "--fast"]))
     app.snaps.path = out / "snapshot.json"
+    app.renderer.set_client("ACME LOGISTICS")          # demo team / company name
     g, bus, hw = app.game, app.bus, app.hw
     t = [1000.0]
 
