@@ -58,11 +58,10 @@ python -m teamdefuse --sim --windowed --fast
    display is the boxed green-CRT layout: header `TEAMDEFUSE // <TEAM OR COMPANY NAME>`
    (set `branding.client`, or type it before a session in the facilitator console with
    `N`), subsystems, cartridge bays, the detonation timer and one console. No AI text on
-   screen (the AI is heard); a SYSTEM TRACE panel types random-looking code
-   (hex dumps, assembly, function calls) whenever the players do something: a line per
-   keystroke, a burst when something is solved, a cartridge seats or a mistake is made.
-   Between actions it trickles on its own, a line or two every few seconds
-   (`display.trace_idle_min/max`). It is purely decorative
+   screen (the AI is heard); a SYSTEM TRACE panel types a continuous, methodical stream
+   of random-looking code (memory scans, assembly routines, key loops, handshakes) at a
+   steady pace (`display.trace_speed`); player actions speed it up for a while.
+   It is purely decorative
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches

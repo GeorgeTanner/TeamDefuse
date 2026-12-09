@@ -1,96 +1,150 @@
-"""System trace: random-looking code that types itself out whenever the players do something,
-and trickles along slowly on its own in between.
+"""System trace: a continuous, methodical stream of random-looking code.
 
-Purely decorative: the lines are generated at random (hex dumps, assembly, function calls,
-checksums...) and mean nothing. Each action queues a burst; lines type in character by
-character, and a backlog types faster so the panel never lags behind the game.
+Purely decorative. It never stops: it runs one little "program" after another (a memory
+scan with incrementing addresses and a checksum, an assembly routine, a key-schedule loop,
+a bus handshake, a block-by-block decrypt...), so it reads like a machine working through
+a task rather than random noise. Values are random; the structure is methodical.
+
+Typing is steady and fairly slow; finished lines glide up instead of jumping. Player
+activity raises an "energy" level that speeds the typing up, then eases back down.
 """
 from __future__ import annotations
 
+import math
 import random
 from collections import deque
+from typing import Iterator
 
 FUNCS = ["decrypt_blk", "auth_chk", "seed_rng", "bus_sync", "mem_map", "crc_scan", "key_xchg",
          "sig_lock", "irq_ack", "core_tmp", "det_arm", "fuse_chk", "link_hs", "buf_flush"]
 OPS = ["MOV", "XOR", "AND", "ORR", "LDR", "STR", "CMP", "ADD", "SUB", "LSL"]
-RESULTS = ["OK", "ACK", "0x00", "PASS", "SYNC", "DONE"]
 
 
 class CodeFeed:
-    def __init__(self, rng: random.Random | None = None, keep: int = 60,
-                 idle_gap: tuple[float, float] = (3.0, 9.0)) -> None:
+    def __init__(self, rng: random.Random | None = None, keep: int = 60, cps: float = 32.0) -> None:
         self.rng = rng or random.Random()
         self.lines: deque[str] = deque(maxlen=keep)
-        self.queue: deque[str] = deque()
+        self.base_cps = cps                 # calm typing speed (characters per second)
+        self.energy = 0.0                   # raised by player activity, decays smoothly
+        self.speed = 1.0                    # eased speed multiplier
         self.partial: str | None = None
         self.typed = 0.0
+        self.pause = 0.0
+        self.scroll = 0.0                   # 1 -> 0 while the newest line glides into place
         self.last: float | None = None
         self.clock = 0.0
-        self.idle_gap = idle_gap          # passive trickle: seconds between lines when quiet
-        self.next_idle = 0.0
+        self.program: Iterator[str] = iter(())
 
-    # ------------------------------------------------------------------ generation
+    # ------------------------------------------------------------------ programs
     def h(self, n: int) -> str:
         return "".join(self.rng.choice("0123456789ABCDEF") for _ in range(n))
 
-    def line(self) -> str:
-        r, h = self.rng, self.h
-        k = r.randrange(9)
-        if k == 0:
-            return f"0x{h(4)}: " + " ".join(h(2) for _ in range(r.randint(6, 12)))
-        if k == 1:
-            op = r.choice(OPS)
-            return f"  {op:<4}R{r.randint(0, 12)}, " + (f"R{r.randint(0, 12)}" if r.random() < 0.5 else f"#0x{h(r.choice((2, 4)))}")
-        if k == 2:
-            return f"{r.choice(FUNCS)}(0x{h(4)}, {r.randint(0, 255)}) -> {r.choice(RESULTS)}"
-        if k == 3:
-            return f"if (k[{r.randint(0, 15)}] ^ 0x{h(2)}) goto L{h(3)};"
-        if k == 4:
-            return f"CRC32 {h(8)} .... {r.choice(('OK', 'OK', 'VERIFIED'))}"
-        if k == 5:
-            self.clock += r.uniform(0.01, 2.0)
-            return f"[{self.clock:9.4f}] irq {r.randint(1, 31)} handled"
-        if k == 6:
-            return f">>> {h(16)}"
-        if k == 7:
-            return f"  BL   0x{h(6)}"
-        return f"key[{r.randint(0, 63):02d}] = 0x{h(8)};"
+    def p_memscan(self):
+        r = self.rng
+        base = r.randrange(0x100, 0xF00) * 0x10
+        rows = r.randint(4, 7)
+        yield f"scan 0x{base:05X}..0x{base + rows * 16:05X}"
+        for i in range(rows):
+            yield f"  0x{base + i * 16:05X}: " + " ".join(self.h(2) for _ in range(8))
+        yield f"  crc32 {self.h(8)} .... ok"
 
-    def burst(self, n: int, passive: bool = False) -> None:
-        if not passive:                    # real activity pushes the background trickle back
-            self.next_idle = (self.last or 0.0) + self.rng.uniform(*self.idle_gap)
-        for _ in range(n):
-            self.queue.append(self.line())
-        while len(self.queue) > 40:          # never build a huge backlog
-            self.queue.popleft()
+    def p_routine(self):
+        r = self.rng
+        name = r.choice(FUNCS)
+        label = r.randint(10, 99)
+        yield f"{name}:"
+        yield f"  PUSH {{R4-R7, LR}}"
+        for i in range(r.randint(3, 5)):
+            if i == 1:
+                yield f"L{label}:"
+            op = r.choice(OPS)
+            src = f"R{r.randint(0, 7)}" if r.random() < 0.5 else f"#0x{self.h(2)}"
+            yield f"  {op:<4} R{r.randint(0, 7)}, {src}"
+        yield f"  BNE  L{label}"
+        yield "  POP  {R4-R7, PC}"
+
+    def p_keyloop(self):
+        r = self.rng
+        n = r.randint(4, 7)
+        yield f"for (i = 0; i < {n}; i++)"
+        prev = r.randrange(0x10000)
+        for i in range(n):
+            nxt = (prev * 0x45D9F3B + i) & 0xFFFF
+            yield f"  k[{i}] = 0x{prev:04X} ^ 0x{nxt:04X}"
+            prev = nxt
+        yield f"key schedule ... {n} rounds ok"
+
+    def p_handshake(self):
+        r = self.rng
+        bus = r.randint(1, 4)
+        yield f"link_hs(bus={bus})"
+        seq = r.randrange(0x1000, 0xF000)
+        for kind in ("SYN", "ACK", "DAT", "DAT", "ACK"):
+            arrow = ">>" if kind in ("SYN", "DAT") else "<<"
+            yield f"  {arrow} {kind} seq=0x{seq:04X} {self.h(4)}"
+            seq += r.randint(1, 64)
+        yield f"  link ok ({r.randint(3, 40)} ms)"
+
+    def p_decrypt(self):
+        r = self.rng
+        total = r.choice((8, 12, 16))
+        start = r.randint(0, total // 2)
+        yield f"decrypt_blk(n={total})"
+        for b in range(start, min(total, start + r.randint(3, 6))):
+            yield f"  blk {b + 1:02d}/{total} {self.h(8)} ok"
+
+    def p_irq(self):
+        r = self.rng
+        for _ in range(r.randint(2, 4)):
+            self.clock += r.uniform(0.05, 1.5)
+            yield f"[{self.clock:9.4f}] irq {r.randint(1, 31)} handled"
+
+    def next_line(self) -> str:
+        for _ in range(3):
+            try:
+                return next(self.program)
+            except StopIteration:
+                self.program = self.rng.choice((self.p_memscan, self.p_routine, self.p_keyloop,
+                                                self.p_handshake, self.p_decrypt, self.p_irq))()
+        return f">>> {self.h(16)}"
+
+    # ------------------------------------------------------------------ activity
+    def poke(self, amount: float) -> None:
+        """Player did something: type faster for a while (eases back down)."""
+        self.energy = min(3.0, self.energy + amount)
+
+    def burst(self, n: int) -> None:                    # old API: n lines worth of activity
+        self.poke(0.25 * n)
 
     # ------------------------------------------------------------------ time
     def update(self, now: float) -> None:
         dt = 0.0 if self.last is None else max(0.0, min(0.25, now - self.last))
         self.last = now
-        if self.idle_gap[1] > 0 and not self.busy and now >= self.next_idle:
-            if self.next_idle:             # (skip the very first frame)
-                self.burst(self.rng.choice((1, 1, 1, 2, 3)), passive=True)
-            self.next_idle = now + self.rng.uniform(*self.idle_gap)
-        cps = 160.0 * (1 + len(self.queue) / 3)     # backlog types faster
-        budget = dt * cps
-        while budget > 0:
+        self.energy *= math.exp(-dt * 0.5)                               # calm down over a few s
+        target = 1.0 + self.energy
+        self.speed += (target - self.speed) * (1 - math.exp(-dt * 3.0))  # no sudden jumps
+        self.scroll = max(0.0, self.scroll - dt / 0.22)
+
+        t = dt
+        while t > 0:
+            if self.pause > 0:
+                use = min(t, self.pause)
+                self.pause -= use
+                t -= use
+                continue
             if self.partial is None:
-                if not self.queue:
-                    return
-                self.partial, self.typed = self.queue.popleft(), 0.0
-            need = len(self.partial) - self.typed
-            if budget >= need:
-                budget -= need
+                self.partial, self.typed = self.next_line(), 0.0
+            cps = self.base_cps * self.speed
+            need = (len(self.partial) - self.typed) / cps
+            if t >= need:
+                t -= need
                 self.lines.append(self.partial)
                 self.partial = None
+                self.scroll = 1.0
+                self.pause = 0.18 / self.speed                           # beat between lines
             else:
-                self.typed += budget
-                budget = 0
-
-    @property
-    def busy(self) -> bool:
-        return self.partial is not None or bool(self.queue)
+                self.typed += t * cps
+                t = 0
 
     def visible(self, n: int) -> list[str]:
         out = list(self.lines)

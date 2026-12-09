@@ -39,9 +39,10 @@ INTRO_LINES = [
 
 # events from the game -> operator mood (seconds it lasts)
 # how many lines of trace each event types (purely decorative code)
-BURSTS = {"solved": 12, "cartridge": 7, "denied": 5, "strike": 5, "captcha": 4, "progress": 2,
-          "dnp": 4, "simon_start": 8, "simon_end": 6, "finale": 10, "activated": 3, "time": 2,
-          "start": 6, "end": 10, "resumed": 4}
+# how much each event speeds up the (purely decorative) trace typing; it eases back down
+ENERGY = {"key": 0.12, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
+          "progress": 0.3, "dnp": 0.8, "simon_start": 1.8, "simon_end": 1.0, "finale": 2.0,
+          "activated": 0.5, "time": 0.3, "start": 1.0, "end": 2.0, "resumed": 0.6}
 
 
 def fmt_time(sec: float) -> str:
@@ -61,8 +62,7 @@ class Renderer:
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
         self._buffers = ("", "")
-        gap = (float(cfg.get_path("display.trace_idle_min", 3.0)), float(cfg.get_path("display.trace_idle_max", 9.0)))
-        self.feed = CodeFeed(idle_gap=gap)
+        self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 32.0)))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -238,15 +238,13 @@ class Renderer:
 
     # --------------------------------------------------------------------- operator
     def update_feed(self, game: Game, now: float) -> None:
-        """Queue trace lines for whatever the players just did."""
+        """The trace types continuously; player activity speeds it up for a while."""
         bufs = (game.password.buffer, game.radio.buffer)
         if bufs != self._buffers:                 # a keystroke at the password / radio console
             self._buffers = bufs
-            self.feed.burst(1)
+            self.feed.poke(ENERGY["key"])
         for kind, _data in game.take_feed():
-            n = BURSTS.get(kind, 0)
-            if n:
-                self.feed.burst(n)
+            self.feed.poke(ENERGY.get(kind, 0.0))
         self.feed.update(now)
 
     def draw_feed(self, surf, rect, now: float, title: str = "SYSTEM TRACE", size: int = 17) -> None:
@@ -257,10 +255,10 @@ class Renderer:
         inner = rect.inflate(-24, -22)
         pitch = size + 2
         n = max(1, inner.height // pitch)
-        lines = self.feed.visible(n)
+        lines = self.feed.visible(n + 1)          # one extra row slides out of the top
         prev = surf.get_clip()
         surf.set_clip(self.R(inner))
-        y = inner.bottom - len(lines) * pitch
+        y = inner.bottom - len(lines) * pitch + self.feed.scroll * pitch   # smooth glide up
         for i, ln in enumerate(lines):
             age = len(lines) - 1 - i
             col = th.hi if age == 0 else th.fg if age < 3 else th.dim

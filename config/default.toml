@@ -24,8 +24,8 @@ vignette       = 0.35           # corner darkening 0..1 (0 = off)
 glow           = 0.3            # phosphor bloom around text 0..1 (0 = razor sharp)
 flicker        = true
 glitch         = true           # glitch amount rises as the AI becomes unstable
-trace_idle_min = 3.0            # SYSTEM TRACE background trickle: a few lines every
-trace_idle_max = 9.0            # min..max seconds when nobody is doing anything (0 = off)
+trace_speed    = 32.0           # SYSTEM TRACE typing speed (characters/second) when calm;
+                                # player activity speeds it up for a few seconds
 
 [audio]
 enabled       = true
