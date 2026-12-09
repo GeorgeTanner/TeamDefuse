@@ -515,6 +515,7 @@ class Game:
         if self.phase not in IN_GAME or self.paused:
             return
         self.dnp_presses += 1
+        self._emit("dnp")
         if "SIMON" not in self.modules:
             return
         if self.simon == SimonState.ACTIVE:
@@ -686,6 +687,7 @@ class Game:
             if prog[0] > m.progress[0]:
                 m.last_progress = self.t
                 self.ann.sfx("progress")
+            self._emit("progress", module=m.name)
             m.progress = prog
             if m.name == "SIMON":
                 self.simon_progress = prog

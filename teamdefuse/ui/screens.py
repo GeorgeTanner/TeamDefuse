@@ -5,7 +5,8 @@ goes through the scaling helpers below and text is rendered antialiased, so it i
 
 Screen rules carried over from the design notes:
   * the header reads TEAMDEFUSE // <team or company name> (set before the session);
-  * no AI text on screen (the AI is heard); the operator mascot reacts instead;
+  * no AI text on screen (the AI is heard); a SYSTEM TRACE panel types random code
+    whenever the players do something (codefeed.py);
   * no solving help (everything is in the operator manual): no lengths, letter feedback,
     progress bars or instructions.
 """
@@ -17,7 +18,7 @@ import random
 import pygame
 
 from ..game import Game, ModState, Phase, SimonState
-from . import mascot
+from .codefeed import CodeFeed
 from .theme import BUTTON_COLOURS, Theme
 
 W, H = 960, 540
@@ -37,8 +38,10 @@ INTRO_LINES = [
 ]
 
 # events from the game -> operator mood (seconds it lasts)
-MOODS = {"solved": ("happy", 4.0), "cartridge": ("happy", 3.0), "denied": ("worried", 3.0),
-         "strike": ("worried", 3.5), "simon_end": ("happy", 3.0)}
+# how many lines of trace each event types (purely decorative code)
+BURSTS = {"solved": 12, "cartridge": 7, "denied": 5, "strike": 5, "captcha": 4, "progress": 2,
+          "dnp": 4, "simon_start": 8, "simon_end": 6, "finale": 10, "activated": 3, "time": 2,
+          "start": 6, "end": 10, "resumed": 4}
 
 
 def fmt_time(sec: float) -> str:
@@ -57,11 +60,8 @@ class Renderer:
         self.client = str(cfg.get_path("branding.client", "") or "").strip().upper()
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
-        self.mood, self.mood_until = "idle", 0.0
         self._buffers = ("", "")
-        self.typing_until = 0.0   # the face watches the console while the team types
-        self.face = mascot.Face()
-        self.speaking = False      # an AI voice line is playing: the operator's mouth moves
+        self.feed = CodeFeed()
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -198,8 +198,7 @@ class Renderer:
     def draw(self, surf: pygame.Surface, game: Game, audio, now: float, crt=None) -> float:
         """Draw one frame. Returns the glitch amount for the CRT pass."""
         self.frame += 1
-        self.speaking = bool(audio is not None and getattr(audio, "voice", None) and audio.voice.speaking)
-        self.update_mood(game, now)
+        self.update_feed(game, now)
         surf.fill(self.th.bg)
         ph = game.phase
         glitch = [0.04, 0.15, 0.4][min(game.tier, 2)]
@@ -237,50 +236,41 @@ class Renderer:
         return glitch
 
     # --------------------------------------------------------------------- operator
-    def update_mood(self, game: Game, now: float) -> None:
+    def update_feed(self, game: Game, now: float) -> None:
+        """Queue trace lines for whatever the players just did."""
         bufs = (game.password.buffer, game.radio.buffer)
-        if bufs != self._buffers:
+        if bufs != self._buffers:                 # a keystroke at the password / radio console
             self._buffers = bufs
-            self.typing_until = now + 2.5
-        for kind, data in game.take_feed():
-            if kind == "captcha":
-                m = ("happy", 2.5) if data.get("result") == "correct" else ("worried", 2.5)
-            else:
-                m = MOODS.get(kind)
-            if m:
-                self.mood, self.mood_until = m[0], now + m[1]
+            self.feed.burst(1)
+        for kind, _data in game.take_feed():
+            n = BURSTS.get(kind, 0)
+            if n:
+                self.feed.burst(n)
+        self.feed.update(now)
 
-    def current_mood(self, game: Game, now: float) -> str:
-        if game.phase == Phase.WIN:
-            return "cheer"
-        if game.phase == Phase.LOSE:
-            return "dead"
-        if game.phase == Phase.STANDBY:
-            return "wave"
-        if game.simon == SimonState.ACTIVE:
-            return "panic"
-        if now < self.mood_until:
-            return self.mood
-        if game.phase == Phase.FINALE or (game.timer_enabled and game.remaining < 300):
-            return "tense"
-        return "idle"
-
-    def draw_operator(self, surf, game: Game, now: float, cx: float, cy: float, radius: float,
-                      console=None, timer=None) -> None:
-        """The face. Its eyes watch the console while the team types, the timer when it is
-        nearly out, and wander otherwise."""
-        look = None
-
-        def toward(p):
-            dx, dy = p[0] - cx, p[1] - cy
-            n = math.hypot(dx, dy) or 1.0
-            return dx / n, dy / n
-
-        if console is not None and now < self.typing_until:
-            look = toward(console)
-        elif timer is not None and game.timer_enabled and 0 < game.remaining < 60:
-            look = toward(timer)
-        self.face.draw(self, surf, cx, cy, radius, self.current_mood(game, now), now, look, self.speaking)
+    def draw_feed(self, surf, rect, now: float, title: str = "SYSTEM TRACE", size: int = 17) -> None:
+        """Trace panel: newest line at the bottom, brightest; older lines fade."""
+        th = self.th
+        rect = pygame.Rect(rect)
+        self.box(surf, rect, title=title)
+        inner = rect.inflate(-24, -22)
+        pitch = size + 2
+        n = max(1, inner.height // pitch)
+        lines = self.feed.visible(n)
+        prev = surf.get_clip()
+        surf.set_clip(self.R(inner))
+        y = inner.bottom - len(lines) * pitch
+        for i, ln in enumerate(lines):
+            age = len(lines) - 1 - i
+            col = th.hi if age == 0 else th.fg if age < 3 else th.dim
+            self.t(surf, ln, (inner.left, y), size, col, glow=age == 0)
+            y += pitch
+        if lines and self.blink(now, 2):
+            last_w = th.width(lines[-1], size)
+            self.fill(surf, th.hi, (inner.left + last_w + 2, y - pitch + 3, 7, size - 4))
+        elif not lines and self.blink(now, 2):
+            self.fill(surf, th.hi, (inner.left, inner.bottom - pitch + 3, 7, size - 4))
+        surf.set_clip(prev)
 
     # ------------------------------------------------------------------------ boot
     def draw_boot(self, surf, game: Game, now: float):
@@ -353,7 +343,6 @@ class Renderer:
         tested = now - game.last_dnp_test < 5
         self.t(surf, "DO-NOT-PUSH", (x + 320, y), 20, th.fg, glow=False)
         self.t(surf, "SIGNAL OK" if tested else "PRESS TO TEST", (x + 510, y), 20, th.hi if tested else th.dim, glow=False)
-        self.draw_operator(surf, game, now, 880, 436, 38)
         self.t(surf, "CTRL+SHIFT+M  CONSOLE", (W - 12, H - 8), 16, th.faint, "bottomright", glow=False)
 
     # ----------------------------------------------------------------------- intro
@@ -382,7 +371,6 @@ class Renderer:
         left = max(0.0, game.intro_duration - age)
         self.bar(surf, (80, 470, 800, 18), 1 - left / max(1, game.intro_duration), th.dim, 40)
         self.t(surf, "ARMING SEQUENCE", (80, 448), 20, th.dim, glow=False)
-        self.draw_operator(surf, game, now, 860, 398, 40)
         self.hazard(surf, (0, H - 14, W, 14), th.warn, -now * 0.5)
 
     # --------------------------------------------------------------------- running
@@ -401,8 +389,7 @@ class Renderer:
         self.header(surf, game, now)
         self.draw_subsystems(surf, game, now, pygame.Rect(12, 46, 300, 262))
         self.draw_bays(surf, game, now, pygame.Rect(12, 322, 300, 78))
-        self.box(surf, (12, 414, 300, 114))
-        self.draw_operator(surf, game, now, 150, 473, 38, console=CONSOLE.center, timer=(637, 105))
+        self.draw_feed(surf, (12, 414, 300, 114), now)
         self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
         # One console at a time: after the password, the radio keypad and the CAPTCHA
         # terminal can both be live; whichever the team touched last has the screen.
@@ -547,7 +534,7 @@ class Renderer:
         self.t(surf, f"ABORT CODES ACCEPTED  {done}/{total or '?'}", (W // 2, 290), 24, th.fg, "midtop")
         if self.timer_visible:
             self.t(surf, fmt_time(game.remaining), (W // 2, 330), 44, th.alert, "midtop")
-        self.draw_operator(surf, game, now, W // 2, 466, 44)
+        self.draw_feed(surf, (12, 418, W - 24, 110), now, size=19)
 
     # ---------------------------------------------------------------------- finale
     def draw_finale(self, surf, game: Game, now: float):
@@ -561,7 +548,7 @@ class Renderer:
         if m and not m.online:
             self.t(surf, "OVERRIDE PANEL: NO LINK", (W // 2, 340), 22, th.alert, "midtop")
         self.hazard(surf, (0, 394, W, 10), th.warn, -now * 0.6)
-        self.draw_operator(surf, game, now, W // 2, 466, 44, timer=(W // 2, 233))
+        self.draw_feed(surf, (12, 418, W - 24, 110), now, size=19)
 
     # ---------------------------------------------------------------------- result
     def draw_result(self, surf, game: Game, now: float, win: bool):
@@ -591,7 +578,6 @@ class Renderer:
             self.t(surf, fmt_time(e.t), (cx, cy), 20, th.dim, glow=False)
             for j, ln in enumerate(th.wrap(e.text.upper(), 20, 270)[:2]):
                 self.t(surf, ln, (cx + 62, cy + j * 17), 20, th.fg, glow=False)
-        self.draw_operator(surf, game, now, 60, 470, 36)
 
     # ------------------------------------------------------------------- overlays
     def draw_flash(self, surf, game: Game, now: float):
