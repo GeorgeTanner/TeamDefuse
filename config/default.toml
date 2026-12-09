@@ -60,7 +60,7 @@ cooldown = 60                   # minimum gap between any two hints
 [password]
 # Everything needed to work out the password is in the operator manual; the screen only
 # shows what was typed. Difficulty is set by the manual's clues, not by on-screen help.
-answer          = "Kestrel"
+answer          = "Anfi3ld!"       # any characters: letters, digits, symbols
 case_sensitive  = true          # typed text shows exactly as entered; must match exactly
                                 # (false: case, spaces and punctuation are ignored)
 prompt          = "ENTER OVERRIDE PHRASE"
@@ -71,7 +71,7 @@ max_length      = 24
 # Decoded from the Morse transmissions; punched in on the numpad once the password is
 # solved. The code is sent to the Radio board (CMD:CODE:<digits>) at every ARM so the
 # Teensy broadcasts the matching signal.
-code            = "4719"
+code            = "35711"
 prompt          = "ENTER DECRYPTION KEY"
 attempt_lockout = 1.5
 max_length      = 12

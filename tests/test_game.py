@@ -127,6 +127,14 @@ def test_password_is_case_sensitive(rig):
     assert g.password.solved
 
 
+def test_password_accepts_symbols_and_digits(rig):
+    g = rig.to_running()
+    g.password_text("Anfi3ld!")
+    assert g.password.buffer == "Anfi3ld!"
+    g.password_text("\x07")                             # control characters ignored
+    assert g.password.buffer == "Anfi3ld!"
+
+
 def test_password_case_insensitive_option():
     r = Rig(password={"case_sensitive": False})
     g = r.to_running()

@@ -19,7 +19,7 @@ class CodeEntry:
 
     answer: str
     prompt: str = "ENTER OVERRIDE PHRASE"
-    allowed: frozenset = frozenset(LETTERS)
+    allowed: frozenset | None = frozenset(LETTERS)   # None = any printable character
     case_sensitive: bool = False     # True: typed exactly as entered, must match exactly
     max_length: int = 24
     lockout: float = 1.5
@@ -39,6 +39,7 @@ class CodeEntry:
         return cls(
             answer=str(answer),
             prompt=str(cfg.get_path("password.prompt", "ENTER OVERRIDE PHRASE")),
+            allowed=None,                     # letters, digits, symbols: anything printable
             max_length=int(cfg.get_path("password.max_length", 24)),
             lockout=float(cfg.get_path("password.attempt_lockout", 1.5)),
             case_sensitive=bool(cfg.get_path("password.case_sensitive", True)),
@@ -62,7 +63,8 @@ class CodeEntry:
             return False
         added = False
         for c in (text if self.case_sensitive else text.upper()):
-            if c in self.allowed and len(self.buffer) < self.max_length:
+            ok = c.isprintable() if self.allowed is None else c in self.allowed
+            if ok and len(self.buffer) < self.max_length:
                 self.buffer += c
                 added = True
         return added
