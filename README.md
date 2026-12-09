@@ -39,7 +39,7 @@ python -m teamdefuse --sim --windowed --fast
 | `teamdefuse/hardware.py` | Uno Q I/O (slots, locks, latch, CAPTCHA) through the Arduino Bridge. |
 | `teamdefuse/puzzles.py` | Password and CAPTCHA logic (handled on the Q). |
 | `teamdefuse/audio.py` | AI voice queue with priorities, instability tiers, subtitles, synthesised placeholder SFX and ambience. |
-| `teamdefuse/ui/` | `screens.py` (all screens; laid out on a 960×540 grid, drawn at native resolution), `mascot.py` (the emoji face, its moods and where its eyes look), `theme.py` (antialiased text), `crt.py` (light scanlines, vignette, flicker, glitch, static). |
+| `teamdefuse/ui/` | `screens.py` (all screens; laid out on a 960×540 grid, drawn at native resolution), `mascot.py` (the animated operator: moods, eased features, gaze, lip-sync), `theme.py` (antialiased text), `crt.py` (light scanlines, vignette, flicker, glitch, static). |
 | `teamdefuse/facilitator.py` | Override console. |
 | `teamdefuse/sim.py` | Simulated boards and I/O. They use the real protocol, so the game takes the same code path as on hardware. |
 | `config/default.toml` | Every tunable. Put your overrides in `config/local.toml` (git-ignored). |
@@ -58,9 +58,12 @@ python -m teamdefuse --sim --windowed --fast
    display is the boxed green-CRT layout: header `TEAMDEFUSE // <TEAM OR COMPANY NAME>`
    (set `branding.client`, or type it before a session in the facilitator console with
    `N`), subsystems, cartridge bays, the detonation timer and one console. No AI text on
-   screen (the AI is heard); an emoji-style face reacts instead: big eyes that glance around,
-   watch the console while the team types and the timer when it is nearly out; it grins
-   on a solve, sweats on a mistake, panics during the self-destruct, ...
+   screen (the AI is heard); an animated operator reacts instead: an original retro-cartoon
+   character with a headset whose eyes, brows, lids and mouth ease smoothly between
+   moods; he watches the console while the team types and the timer when it is nearly
+   out, grins and gives a thumbs up on a solve, sweats on a mistake, panics during the
+   self-destruct, and his mouth moves while an AI voice line plays
+   (`python tools/mascot_sheet.py` renders every mood)
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
