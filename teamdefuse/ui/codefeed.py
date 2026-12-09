@@ -1,4 +1,5 @@
-"""System trace: random-looking code that types itself out whenever the players do something.
+"""System trace: random-looking code that types itself out whenever the players do something,
+and trickles along slowly on its own in between.
 
 Purely decorative: the lines are generated at random (hex dumps, assembly, function calls,
 checksums...) and mean nothing. Each action queues a burst; lines type in character by
@@ -16,7 +17,8 @@ RESULTS = ["OK", "ACK", "0x00", "PASS", "SYNC", "DONE"]
 
 
 class CodeFeed:
-    def __init__(self, rng: random.Random | None = None, keep: int = 60) -> None:
+    def __init__(self, rng: random.Random | None = None, keep: int = 60,
+                 idle_gap: tuple[float, float] = (3.0, 9.0)) -> None:
         self.rng = rng or random.Random()
         self.lines: deque[str] = deque(maxlen=keep)
         self.queue: deque[str] = deque()
@@ -24,6 +26,8 @@ class CodeFeed:
         self.typed = 0.0
         self.last: float | None = None
         self.clock = 0.0
+        self.idle_gap = idle_gap          # passive trickle: seconds between lines when quiet
+        self.next_idle = 0.0
 
     # ------------------------------------------------------------------ generation
     def h(self, n: int) -> str:
@@ -52,7 +56,9 @@ class CodeFeed:
             return f"  BL   0x{h(6)}"
         return f"key[{r.randint(0, 63):02d}] = 0x{h(8)};"
 
-    def burst(self, n: int) -> None:
+    def burst(self, n: int, passive: bool = False) -> None:
+        if not passive:                    # real activity pushes the background trickle back
+            self.next_idle = (self.last or 0.0) + self.rng.uniform(*self.idle_gap)
         for _ in range(n):
             self.queue.append(self.line())
         while len(self.queue) > 40:          # never build a huge backlog
@@ -62,6 +68,10 @@ class CodeFeed:
     def update(self, now: float) -> None:
         dt = 0.0 if self.last is None else max(0.0, min(0.25, now - self.last))
         self.last = now
+        if self.idle_gap[1] > 0 and not self.busy and now >= self.next_idle:
+            if self.next_idle:             # (skip the very first frame)
+                self.burst(self.rng.choice((1, 1, 1, 2, 3)), passive=True)
+            self.next_idle = now + self.rng.uniform(*self.idle_gap)
         cps = 160.0 * (1 + len(self.queue) / 3)     # backlog types faster
         budget = dt * cps
         while budget > 0:

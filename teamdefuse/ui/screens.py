@@ -61,7 +61,8 @@ class Renderer:
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
         self._buffers = ("", "")
-        self.feed = CodeFeed()
+        gap = (float(cfg.get_path("display.trace_idle_min", 3.0)), float(cfg.get_path("display.trace_idle_max", 9.0)))
+        self.feed = CodeFeed(idle_gap=gap)
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
