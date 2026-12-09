@@ -112,8 +112,24 @@ def test_password_wrong_then_right(rig):
     assert g.simon_due == pytest.approx(g.t + g.simon_delay, abs=0.2)
 
 
-def test_password_is_case_and_space_insensitive(rig):
+def test_password_is_case_sensitive(rig):
     g = rig.to_running()
+    ans = g.password.answer
+    g.password_text("aB")
+    assert g.password.buffer == "aB"                    # shown exactly as typed
+    g.password.buffer = ""
+    g.password_text(ans.swapcase())
+    g.password_submit()
+    assert not g.password.solved                        # wrong case is wrong
+    rig.tick(2)
+    g.password_text(ans)
+    g.password_submit()
+    assert g.password.solved
+
+
+def test_password_case_insensitive_option():
+    r = Rig(password={"case_sensitive": False})
+    g = r.to_running()
     g.password_text(" ".join(g.password.answer.lower()))
     g.password_submit()
     assert g.password.solved

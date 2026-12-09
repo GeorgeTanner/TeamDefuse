@@ -23,7 +23,7 @@ python -m teamdefuse --sim --windowed --fast
   `L` solves the Lightboard, `K` inserts/removes the CAPTCHA key, `1`–`4` press the CAPTCHA
   buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
   finale, `5`–`8` unplug or replug a board.
-* Type the password on the keyboard (default `KESTREL`) and press Enter. After that, type
+* Type the password on the keyboard (default `Kestrel`, case-sensitive) and press Enter. After that, type
   the radio passcode on the numpad or number row (default `4719`) and press Enter.
 * The facilitator console shows the current answers.
 * **Ctrl+Shift+M** opens the facilitator console. **Ctrl+Shift+Enter** starts the game or

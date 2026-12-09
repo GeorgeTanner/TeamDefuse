@@ -43,9 +43,9 @@ def main() -> None:
     g.start_game(); run(2.0); shot("04_intro_typing")
     run(2.5)
     assert g.phase.value == "RUNNING", g.phase
-    run(3); g.password_text("KES"); run(0.5); shot("05_password_typing")
-    g.password.buffer = ""; g.password_text("FALCON"); g.password_submit(); run(1.0); shot("06_access_denied")
-    run(1.5); g.password_text("KESTREL"); g.password_submit(); run(1.4); shot("07_granted_typing")
+    run(3); g.password_text("Kes"); run(0.5); shot("05_password_typing")
+    g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
+    run(1.5); g.password_text("Kestrel"); g.password_submit(); run(1.4); shot("07_granted_typing")
     run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")
     hw.button(0); run(2); hw.button(2); run(5)        # q2 wrong then right

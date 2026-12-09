@@ -60,7 +60,9 @@ cooldown = 60                   # minimum gap between any two hints
 [password]
 # Everything needed to work out the password is in the operator manual; the screen only
 # shows what was typed. Difficulty is set by the manual's clues, not by on-screen help.
-answer          = "KESTREL"
+answer          = "Kestrel"
+case_sensitive  = true          # typed text shows exactly as entered; must match exactly
+                                # (false: case, spaces and punctuation are ignored)
 prompt          = "ENTER OVERRIDE PHRASE"
 attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typing
 max_length      = 24

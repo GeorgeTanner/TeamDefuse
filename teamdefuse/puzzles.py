@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -.'")
+LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -.'!?#@&_")
 DIGITS = set("0123456789")
 
 
@@ -20,6 +20,7 @@ class CodeEntry:
     answer: str
     prompt: str = "ENTER OVERRIDE PHRASE"
     allowed: frozenset = frozenset(LETTERS)
+    case_sensitive: bool = False     # True: typed exactly as entered, must match exactly
     max_length: int = 24
     lockout: float = 1.5
 
@@ -40,6 +41,7 @@ class CodeEntry:
             prompt=str(cfg.get_path("password.prompt", "ENTER OVERRIDE PHRASE")),
             max_length=int(cfg.get_path("password.max_length", 24)),
             lockout=float(cfg.get_path("password.attempt_lockout", 1.5)),
+            case_sensitive=bool(cfg.get_path("password.case_sensitive", True)),
         )
 
     @classmethod
@@ -59,7 +61,7 @@ class CodeEntry:
         if not self.accepting(now):
             return False
         added = False
-        for c in text.upper():
+        for c in (text if self.case_sensitive else text.upper()):
             if c in self.allowed and len(self.buffer) < self.max_length:
                 self.buffer += c
                 added = True
@@ -77,16 +79,21 @@ class CodeEntry:
             return None
         self.attempts += 1
         self.last_attempt = self.buffer
-        if _norm(self.buffer) == _norm(self.answer):
+        if self.matches(self.buffer):
             self.solved = True
             return True
         self.buffer = ""
         self.denied_until = now + self.lockout
         return False
 
+    def matches(self, guess: str) -> bool:
+        if self.case_sensitive:   # exact, letter for letter (outer spaces ignored)
+            return guess.strip() == self.answer.strip()
+        return _norm(guess) == _norm(self.answer)
+
     def force_solve(self) -> None:
         self.solved = True
-        self.buffer = self.answer.upper()
+        self.buffer = self.answer if self.case_sensitive else self.answer.upper()
 
 
 PasswordPuzzle = CodeEntry  # backwards-compatible name

@@ -1,5 +1,6 @@
-"""The operator: an original retro-cartoon character (1950s rubber-hose style) who reacts to
-the game. Head with side-parted hair, ears, a radio headset and boom mic, shirt collar;
+"""The operator: an original retro-cartoon bomb-disposal technician (1950s rubber-hose
+style) who reacts to the game. EOD helmet with cheek guards and a flipped-up blast visor,
+chin strap, comms boom mic, padded neck guard and armoured bomb suit, gloved thumbs-up;
 big expressive eyes, brows and mouth.
 
 Animation is smooth because nothing snaps: every feature (gaze, eyelids, brows, mouth
@@ -157,45 +158,76 @@ class Face:
         lw = 0.045
         fx, fy = self.look[0] * 0.07, self.look[1] * 0.05     # features follow the gaze a little
 
-        # ---- shoulders, neck and collar (behind the head)
-        body = [(-1.0, 1.6), (-0.95, 1.22)] + _bez((-0.95, 1.22), (-0.7, 0.98), (-0.28, 0.98), 10) \
-            + _bez((0.28, 0.98), (0.7, 0.98), (0.95, 1.22), 10) + [(1.0, 1.6)]
+        # ---- bomb suit: armoured shoulders and chest plate
+        body = [(-1.05, 1.6), (-1.0, 1.15)] + _bez((-1.0, 1.15), (-0.78, 0.86), (-0.3, 0.92), 10) \
+            + _bez((0.3, 0.92), (0.78, 0.86), (1.0, 1.15), 10) + [(1.05, 1.6)]
         poly(dim, body)
         stroke(fg, body[1:-1], lw)
-        poly(skin, [(-0.2, 0.7), (0.2, 0.7), (0.21, 1.1), (-0.21, 1.1)])
-        stroke(fg, [(-0.2, 0.75), (-0.21, 1.06)], lw)
-        stroke(fg, [(0.2, 0.75), (0.21, 1.06)], lw)
-        for s in (-1, 1):
-            col = [(s * 0.21, 0.98), (s * 0.02, 1.2), (s * 0.4, 1.17)]
-            poly(hi, col)
-            stroke(fg, col, lw, closed=True)
+        for sx in (-1, 1):                                    # shoulder armour seams
+            stroke(fg, _bez((sx * 0.98, 1.2), (sx * 0.8, 1.05), (sx * 0.62, 1.12), 8), lw * 0.7)
+        plate = [(-0.36, 1.18), (0.36, 1.18), (0.42, 1.6), (-0.42, 1.6)]
+        poly(faint, plate)
+        stroke(fg, plate, lw * 0.8, closed=True)
 
-        # ---- ears
-        for s in (-1, 1):
-            ear = _ell(s * 0.84, 0.08, 0.13, 0.2, 24)
-            poly(skin, ear)
-            stroke(fg, ear, lw, closed=True)
+        # ---- helmet shell (behind the face)
+        HC, HRX, HRY = (0.0, -0.08), 1.04, 1.1
+        poly(dim, _ell(HC[0], HC[1], HRX, HRY, 64))
 
-        # ---- head
+        # ---- padded neck guard (sits under the helmet, around the jaw)
+        guard = [(-0.74, 1.26)] + _bez((-0.74, 1.26), (-0.86, 0.66), (-0.5, 0.58), 10) \
+            + _bez((0.5, 0.58), (0.86, 0.66), (0.74, 1.26), 10)
+        poly(faint, guard)
+        stroke(fg, guard, lw, closed=True)
+        for j in range(-3, 4):                                # quilting
+            x = j * 0.19
+            stroke(dim, [(x, 0.9), (x * 1.05, 1.22)], lw * 0.7)
+
+        # ---- face: squarer, soldier's jaw
         head = []
         for i in range(64):
             a = 2 * math.pi * i / 64
-            x, y = math.cos(a) * 0.84, math.sin(a) * 0.96
+            x, y = math.cos(a) * 0.82, math.sin(a) * 0.94
             if y > 0:
-                x *= 1 - 0.17 * y * y
+                x = math.copysign(abs(math.cos(a)) ** 0.8, x) * 0.82 * (1 - 0.1 * y * y)
+                if y > 0.78:
+                    y = 0.78 + (y - 0.78) * 0.55
             head.append((x, y))
         poly(skin, head)
         stroke(fg, head, lw * 1.2, closed=True)
 
-        # ---- hair: side part with a swept fringe
-        top = [(math.cos(a) * 0.88, math.sin(a) * 1.0)
-               for a in (math.radians(185 + i * 170 / 30) for i in range(31))]
-        line = _bez((0.86, -0.3), (0.45, -0.56), (-0.05, -0.7)) + _bez((-0.05, -0.7), (-0.5, -0.82), (-0.87, -0.3))[1:]
-        hair = top + line
-        poly(dim, hair)
-        stroke(fg, hair, lw, closed=True)
-        stroke(fg, _bez((0.28, -0.86), (0.05, -0.8), (-0.08, -0.66)), lw * 0.7)   # shine / part
-        stroke(fg, _bez((0.55, -0.7), (0.35, -0.6), (0.2, -0.52)), lw * 0.6)
+        # ---- helmet front: shell with the face opening cut out, cheek guards
+        outer = [(HC[0] + HRX * math.cos(a), HC[1] + HRY * math.sin(a))
+                 for a in (math.radians(25 - i * 230 / 48) for i in range(49))]
+        inner = [(0.76 * math.cos(a), 0.12 + 0.7 * math.sin(a))
+                 for a in (math.radians(-195 + i * 210 / 40) for i in range(41))]
+        shell = outer + inner
+        poly(dim, shell)
+        stroke(fg, shell, lw * 1.2, closed=True)
+        stroke(fg, [(HC[0] + 0.92 * math.cos(a), HC[1] + 0.98 * math.sin(a))     # sheen
+                    for a in (math.radians(205 + i * 45 / 10) for i in range(11))], lw * 0.8)
+        for sx in (-1, 1):                                    # visor hinge bolts
+            hb = (sx * 0.95, -0.5)
+            poly(fg, _ell(hb[0], hb[1], 0.07, 0.07, 16))
+            poly(dim, _ell(hb[0], hb[1], 0.03, 0.03, 10))
+
+        # ---- blast visor, flipped up, stencilled
+        vc = (0.0, -0.5)
+        vout = [(vc[0] + 1.0 * math.cos(a), vc[1] + 0.62 * math.sin(a))
+                for a in (math.radians(180 + i * 180 / 32) for i in range(33))]
+        vin = [(vc[0] + 0.82 * math.cos(a), vc[1] + 0.38 * math.sin(a))
+               for a in (math.radians(360 - i * 180 / 32) for i in range(33))]
+        visor = vout + vin
+        poly(faint, visor)
+        stroke(fg, visor, lw, closed=True)
+        stroke(hi, [(vc[0] + 0.91 * math.cos(a), vc[1] + 0.5 * math.sin(a))       # glass glint
+                    for a in (math.radians(198 + i * 32 / 8) for i in range(9))], lw * 0.8)
+        font = th.font(max(4, int(0.2 * u / r.s)))
+        tag = font.render("EOD", True, fg)
+        canvas.blit(tag, tag.get_rect(center=T(0.0, vc[1] - 0.5)))
+
+        # ---- chin strap
+        stroke(dim, _bez((-0.74, 0.3), (0.0, 1.32), (0.74, 0.3), 18), 0.05)
+        stroke(fg, _bez((-0.74, 0.3), (0.0, 1.32), (0.74, 0.3), 18), lw * 0.5)
 
         # ---- eyes
         dead = p["dead"] > 0.5
@@ -282,18 +314,10 @@ class Face:
         for q in (L, Rr):                                     # dimples
             pygame.draw.circle(canvas, fg, T(*q), max(1, lw * 0.6 * u))
 
-        # ---- headset: band, ear cups, boom mic
-        band = [(math.cos(a) * 0.97, math.sin(a) * 1.12 - 0.02)
-                for a in (math.radians(192 + i * 156 / 30) for i in range(31))]
-        stroke(fg, band, 0.1)
-        stroke(dim, band, 0.055)
-        for s in (-1, 1):
-            cup = _ell(s * 0.9, 0.06, 0.13, 0.21, 28)
-            poly(dim, cup)
-            stroke(fg, cup, lw, closed=True)
-        boom = _bez((-0.86, 0.22), (-0.78, 0.62), (-0.36, 0.56), 14)
+        # ---- comms boom mic from the helmet's cheek guard
+        boom = _bez((-0.78, 0.3), (-0.74, 0.62), (-0.36, 0.58), 14)
         stroke(fg, boom, 0.045)
-        tip = _ell(-0.33, 0.56, 0.06, 0.045, 16)
+        tip = _ell(-0.33, 0.58, 0.06, 0.045, 16)
         poly(dim, tip)
         stroke(fg, tip, lw * 0.8, closed=True)
 
@@ -312,15 +336,15 @@ class Face:
             hx = 1.02
             hy = 1.55 - 0.78 * h + 0.03 * math.sin(now * 3)
             cuff = [(hx - 0.17, hy + 0.14), (hx + 0.17, hy + 0.14), (hx + 0.17, hy + 0.32), (hx - 0.17, hy + 0.32)]
-            poly(hi, cuff)
+            poly(faint, cuff)                                 # padded suit cuff
             stroke(fg, cuff, lw, closed=True)
             fist = _ell(hx, hy, 0.2, 0.17, 30)
-            poly(skin, fist)
+            poly(dim, fist)                                   # glove
             stroke(fg, fist, lw, closed=True)
             for j in range(3):
                 stroke(fg, [(hx - 0.02, hy - 0.08 + j * 0.07), (hx + 0.17, hy - 0.08 + j * 0.07)], lw * 0.7)
             thumb = _ell(hx - 0.06, hy - 0.24, 0.065, 0.14, 20)
-            poly(skin, thumb)
+            poly(dim, thumb)
             stroke(fg, thumb, lw, closed=True)
 
         # ---- smooth downscale (anti-aliasing) and place
