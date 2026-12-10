@@ -125,6 +125,9 @@ python -m teamdefuse --sim --windowed --fast
 | `W` / `L` | Force win / lose |
 | `R` | Reset to standby |
 | `U` | Release all locks (maintenance) |
+| `K` | CAPTCHA key in / out |
+| `Z` / `X` / `C` / `B` | CAPTCHA buttons 1–4 (red / green / blue / yellow). With the key out, `Z` opens/closes the password history and `X` changes its sort |
+| `Tab` | Peek: shrink the console to a strip at the bottom so the screen is visible (keys still work). Using a CAPTCHA key peeks automatically |
 | `A` | Mute |
 | `Q` | Quit (not allowed mid-game) |
 

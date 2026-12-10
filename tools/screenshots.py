@@ -50,6 +50,11 @@ def main() -> None:
     hw.button(0); run(0.5); shot("06b_history_chronological")
     hw.button(1); run(0.5); shot("06c_history_alphabetical")
     hw.button(0); run(0.3)
+    key = lambda k, u="": app.fac.handle_key(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=u, mod=0))  # noqa: E731
+    app.fac.toggle(); key(pygame.K_z, "z"); run(0.5); shot("06d_console_peek")   # console button 1
+    assert g.history_open and app.fac.peek
+    key(pygame.K_z, "z"); key(pygame.K_ESCAPE); run(0.3)
+    assert not g.history_open and not app.fac.open
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
     run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")

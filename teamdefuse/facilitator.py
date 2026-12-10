@@ -9,6 +9,7 @@ from typing import Callable
 import pygame
 
 from .game import IN_GAME, Game, Phase, SimonState
+from .hardware import HwEvent
 
 log = logging.getLogger("facilitator")
 
@@ -37,6 +38,7 @@ class Facilitator:
         self.audio = audio
         self.message = ""
         self.confirm: Action | None = None
+        self.peek = False      # console shrunk to a strip so the game screen is visible
         g = game
         ig = lambda: g.phase in IN_GAME  # noqa: E731
         self.actions = [
@@ -59,10 +61,29 @@ class Facilitator:
             Action("L", "FORCE LOSE", g.force_lose, ig),
             Action("R", "RESET TO STANDBY", g.reset_to_standby, lambda: g.phase != Phase.BOOT),
             Action("U", "RELEASE ALL LOCKS", g.unlock_all, lambda: g.phase not in IN_GAME),
+            Action("K", "CAPTCHA KEY IN / OUT", self._captcha_key, ig),
+            Action("Z", "CAPTCHA BTN 1 (RED)", lambda: self._captcha_button(0), ig),
+            Action("X", "CAPTCHA BTN 2 (GREEN)", lambda: self._captcha_button(1), ig),
+            Action("C", "CAPTCHA BTN 3 (BLUE)", lambda: self._captcha_button(2), ig),
+            Action("B", "CAPTCHA BTN 4 (YELLOW)", lambda: self._captcha_button(3), ig),
             Action("A", "MUTE / UNMUTE", self._mute, lambda: audio is not None),
             Action("Q", "QUIT PROGRAM", on_quit, lambda: g.phase not in IN_GAME),
         ]
         self.dangerous = {"W", "L", "R", "Q", "7"}
+
+    # CAPTCHA controls, so the facilitator can drive that screen (and the password history,
+    # which buttons 1 and 2 open and sort) without the physical key and buttons.
+    CAPTCHA_KEYS = {"K", "Z", "X", "C", "B"}
+
+    def _captcha_key(self) -> None:
+        hw = self.game.hw
+        if hasattr(hw, "toggle_key"):      # simulator: keep its key state in step
+            hw.toggle_key()
+        else:
+            self.game.on_hw_event(HwEvent("captcha_key", int(not self.game.captcha.key_on)))
+
+    def _captcha_button(self, i: int) -> None:
+        self.game.on_hw_event(HwEvent("captcha_button", i))
 
     def _mute(self) -> None:
         if self.audio:
@@ -70,6 +91,7 @@ class Facilitator:
 
     def toggle(self) -> None:
         self.open = not self.open
+        self.peek = False
         self.pin_buf = ""
         self.confirm = None
         self.message = ""
@@ -103,6 +125,9 @@ class Facilitator:
             return
         if ev.key == pygame.K_ESCAPE:
             self.toggle()
+            return
+        if ev.key == pygame.K_TAB and self.authed:
+            self.peek = not self.peek
             return
         if not self.authed:
             if ev.key == pygame.K_RETURN:
@@ -144,11 +169,16 @@ class Facilitator:
             self.open = False
         if a.key == "N":
             self.message = "TYPE NAME, [ENTER] SAVE, [ESC] CANCEL"
+        if a.key in self.CAPTCHA_KEYS:
+            self.peek = True           # get out of the way so the screen can be seen
 
     # ---------------------------------------------------------------------------------
     def draw(self, surf: pygame.Surface, r, now: float) -> None:
         th = r.th
         g = self.game
+        if self.peek and self.authed:
+            self._draw_peek(surf, r)
+            return
         rect = pygame.Rect(470, 20, 476, 500)
         r.shade(surf, rect, 225)
         r.box(surf, rect, th.warn, title="FACILITATOR CONSOLE", fill=False)
@@ -200,4 +230,15 @@ class Facilitator:
                 y += 20
         if self.message:
             r.t(surf, self.message, (x, rect.bottom - 30), 20, th.warn, glow=False)
-        r.t(surf, "[ESC] CLOSE", (rect.right - 16, rect.bottom - 30), 18, th.dim, "topright", glow=False)
+        r.t(surf, "[TAB] PEEK   [ESC] CLOSE", (rect.right - 16, rect.bottom - 30), 18, th.dim, "topright", glow=False)
+
+    def _draw_peek(self, surf: pygame.Surface, r) -> None:
+        """Console shrunk to one strip along the bottom edge; all its keys still work."""
+        th = r.th
+        rect = pygame.Rect(0, 516, 960, 24)
+        r.shade(surf, rect, 235)
+        r.hline(surf, th.warn, 0, 960, rect.top)
+        key = "IN" if self.game.captcha.key_on else "OUT"
+        r.t(surf, f"CONSOLE  [K] KEY {key}   [Z] RED  [X] GREEN  [C] BLUE  [B] YELLOW",
+            (10, rect.top + 4), 16, th.warn, glow=False)
+        r.t(surf, "[TAB] FULL CONSOLE  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)

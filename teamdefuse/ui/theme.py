@@ -71,10 +71,8 @@ class Theme:
             return 1.0
 
     def font(self, size: int, face: str = "vt") -> pygame.font.Font:
-        if face == "vt":
-            file, ratio = self.font_file, self.font_ratio
-        else:
-            file, ratio = "ShareTechMono-Regular.ttf", 1.0
+        # Every piece of text uses the one configured face (`face` is kept for old callers).
+        file, ratio = self.font_file, self.font_ratio
         px = max(6, round(size * self.scale * ratio))
         key = (face, px)
         f = self._fonts.get(key)
@@ -83,7 +81,7 @@ class Theme:
             try:
                 f = pygame.font.Font(str(path), px)
             except (OSError, FileNotFoundError):
-                f = pygame.font.SysFont("dejavusansmono,liberationmono,monospace", int(px * 0.8))
+                f = pygame.font.SysFont("courierprime,couriernew,courier,liberationmono,monospace", px)
             self._fonts[key] = f
         return f
 
