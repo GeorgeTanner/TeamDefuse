@@ -391,17 +391,13 @@ class Renderer:
         self.draw_bays(surf, game, now, pygame.Rect(12, 322, 300, 78))
         self.draw_feed(surf, (12, 414, 300, 114), now)
         self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
-        # One console at a time: after the password, the radio keypad and the CAPTCHA
-        # terminal can both be live; whichever the team touched last has the screen.
-        radio = game.modules.get("RADIO")
-        radio_live = radio is not None and radio.state == ModState.ACTIVE
+        # One console at a time. (The radio passcode has no console: it is typed on the
+        # numpad and shown on the seven-segment display on the Lightboard.)
         captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on
         if game.history_open and not captcha_live:
             self.draw_history(surf, game, now, CONSOLE)
-        elif captcha_live and (game.focus == "CAPTCHA" or not radio_live):
+        elif captcha_live:
             self.draw_captcha(surf, game, now, CONSOLE)
-        elif radio_live:
-            self.draw_code_entry(surf, now, CONSOLE, game.radio, "SIGNAL DECRYPTION", "KEY REJECTED")
         elif game.modules["PASSWORD"].state == ModState.ACTIVE:
             self.draw_code_entry(surf, now, CONSOLE, game.password, "ACCESS CONTROL", "ACCESS DENIED")
         else:
@@ -473,7 +469,7 @@ class Renderer:
             self.t(surf, "DEVICE ARMED", (r.centerx, r.centery), 56, col, "center")
 
     def draw_code_entry(self, surf, now: float, r: pygame.Rect, entry, title: str, denied_text: str):
-        """Password and radio passcode. Shows only what was typed (no length or letter
+        """Password entry. Shows only what was typed (no length or letter
         feedback): every clue is in the operator manual."""
         th = self.th
         denied = now < entry.denied_until

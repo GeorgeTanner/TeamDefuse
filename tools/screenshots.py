@@ -58,7 +58,7 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
-    run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")
+    run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")   # monitor stays idle; SIM 7-SEG box shows "47---"
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")
     hw.button(0); run(2); hw.button(2); run(5)        # q2 wrong then right
     hw.button(2); run(5)                              # q3 solved

@@ -542,3 +542,63 @@ def test_password_history_pages(rig):
     rig.hw.button(1)                                   # A-Z starts on page 1
     rig.tick(0.1)
     assert g.history_sort == "alpha" and g.history_page == 0
+
+
+def test_radio_passcode_safe_style_on_seven_segment(rig):
+    g = rig.to_running()
+    lb = rig.bus.mods["LIGHTBOARD"]
+    rig.tick(0.1)
+    assert lb.seg == ("", False)                   # blank before the password
+    rig.solve_password()
+    rig.tick(0.1)
+    assert lb.seg == ("-----", False)              # radio live: five empty places
+    g.radio_text("35")
+    rig.tick(0.1)
+    assert lb.seg == ("35---", False)
+    g.radio_backspace()
+    rig.tick(0.1)
+    assert lb.seg == ("3----", False)
+    g.radio_clear()                                # numpad *
+    rig.tick(0.1)
+    assert lb.seg == ("-----", False)
+    g.radio_text("123456")                         # max five digits, then it checks itself
+    assert g.radio.buffer == "12345"
+    rig.tick(0.1)
+    assert lb.seg == ("12345", False)
+    g.radio_text("9")                              # ignored while it checks
+    assert g.radio.buffer == "12345"
+    rig.tick(0.6)
+    assert "radio_wrong" in rig.ann.said and g.radio.attempts == 1
+    assert lb.seg == ("Err", True)                 # wrong: Err blinks
+    assert g.flash is None or "REJECTED" not in g.flash.text   # nothing on the monitor
+    rig.tick(1.6)
+    assert lb.seg == ("-----", False)              # and clears
+    g.radio_text(g.radio.answer)                   # no ENTER needed
+    rig.tick(0.7)
+    assert g.modules["RADIO"].state == ModState.SOLVED
+    assert lb.seg == ("OPEn", False)
+    assert any(s.startswith("CMD:SEG") for s in lb.sent)
+    assert not any(s.startswith("CMD:SEG") for s in rig.bus.mods["RADIO"].sent)
+
+
+def test_seven_segment_resent_after_lightboard_reconnects(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    g.radio_text("47")
+    rig.tick(0.1)
+    lb = rig.bus.mods["LIGHTBOARD"]
+    rig.bus.toggle_online("LIGHTBOARD")            # unplugged
+    rig.tick(0.1)
+    lb.seg = ("", False)                           # board rebooted: display blank
+    g.radio_text("1")
+    rig.bus.toggle_online("LIGHTBOARD")            # back
+    rig.tick(0.1)
+    assert lb.seg == ("471--", False)
+
+
+def test_enter_checks_a_short_radio_code(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    g.radio_text("12")
+    g.radio_submit()
+    assert g.radio.attempts == 1 and "radio_wrong" in rig.ann.said

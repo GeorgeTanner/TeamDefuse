@@ -17,6 +17,23 @@ from .protocol import Message
 log = logging.getLogger("sim")
 
 
+# Seven-segment glyphs, same as the firmware (td_core/SevenSeg.h): bit0 = a ... bit6 = g.
+_A, _B, _C, _D, _E, _F, _G = (1 << i for i in range(7))
+SEG_GLYPHS = {
+    "0": _A | _B | _C | _D | _E | _F, "1": _B | _C, "2": _A | _B | _D | _E | _G,
+    "3": _A | _B | _C | _D | _G, "4": _B | _C | _F | _G, "5": _A | _C | _D | _F | _G,
+    "6": _A | _C | _D | _E | _F | _G, "7": _A | _B | _C, "8": 127, "9": _A | _B | _C | _D | _F | _G,
+    "-": _G, "_": _D, "E": _A | _D | _E | _F | _G, "r": _E | _G, "O": _A | _B | _C | _D | _E | _F,
+    "o": _C | _D | _E | _G, "P": _A | _B | _E | _F | _G, "n": _C | _E | _G,
+}
+
+
+def seg_patterns(text: str, digits: int = 6) -> list[int]:
+    """Right-aligned segment patterns, like the Lightboard firmware with a 6-digit TM1637."""
+    pats = [SEG_GLYPHS.get(c, 0) for c in text[:digits]]
+    return [0] * (digits - len(pats)) + pats
+
+
 class SimModule:
     def __init__(self, name: str, connect_at: float) -> None:
         self.name = name
@@ -26,6 +43,7 @@ class SimModule:
         self.enabled = False
         self.state = "IDLE"
         self.sent: list[str] = []          # every command received, for tests
+        self.seg = ("", False)             # seven-segment display (LIGHTBOARD): text, blinking
 
     def handle(self, m: Message) -> list[str]:
         self.sent.append(str(m))
@@ -40,6 +58,9 @@ class SimModule:
             self.enabled = False
             if self.state != "SOLVED":
                 self.state = "ARMED"
+        elif k == "CMD" and m.arg(0) in ("SEG", "SEGBLINK"):
+            self.seg = (m.arg(1), m.arg(0) == "SEGBLINK")
+            return []
         elif k == "CMD" and m.arg(0) == "SOLVE":
             self.state = "SOLVED"
         else:

@@ -5,6 +5,7 @@
 #include <Wire.h>
 
 #include "../td_core/Link.h"
+#include "../td_core/SevenSeg.h"
 
 namespace td {
 
@@ -134,6 +135,112 @@ class TPIC6B595Chain {
   uint32_t hz_;
   uint64_t last_ = ~0ULL;
   uint32_t lastAt_ = 0;
+};
+
+// ------------------------------------------------------------------ 7-segment drivers
+// Both take one pattern per display position, left to right, in td::seg bit order
+// (bit0 = a ... bit6 = g, bit7 = dp; see td_core/SevenSeg.h), plus a table mapping each
+// position to the chip's digit number, because modules wire digits in odd orders.
+// Bit-banged on any three/two pins, so they never share the lamp chain's SPI bus.
+
+// MAX7219 / MAX7221 (the common red 8-digit "MAX7219 module"): DIN, CLK, CS/LOAD.
+class Max7219 {
+ public:
+  Max7219(uint8_t din, uint8_t clk, uint8_t cs) : din_(din), clk_(clk), cs_(cs) {}
+
+  void begin(uint8_t digits, uint8_t brightness) {
+    pinMode(din_, OUTPUT);
+    pinMode(clk_, OUTPUT);
+    pinMode(cs_, OUTPUT);
+    digitalWrite(cs_, HIGH);
+    digitalWrite(clk_, LOW);
+    digits_ = digits < 1 ? 1 : digits > 8 ? 8 : digits;
+    bright_ = brightness > 15 ? 15 : brightness;
+    configure();
+  }
+
+  // Re-sends the setup registers too, so a glitch (ESD, a long cable) can't leave the
+  // chip in test mode or shut down for long. Cheap: 5 + digits register writes.
+  void write(const uint8_t* pats, const uint8_t* map) {
+    configure();
+    uint8_t raw[8] = {};
+    for (uint8_t i = 0; i < digits_; i++) raw[map[i] & 7] = seg::toMax7219(pats[i]);
+    for (uint8_t d = 0; d < digits_; d++) reg(0x01 + d, raw[d]);
+  }
+
+  void setBrightness(uint8_t b) { bright_ = b > 15 ? 15 : b; reg(0x0A, bright_); }
+
+ private:
+  void configure() {
+    reg(0x0F, 0);             // display test off
+    reg(0x09, 0);             // no BCD decode: raw segments
+    reg(0x0B, digits_ - 1);   // scan limit
+    reg(0x0A, bright_);       // intensity 0..15
+    reg(0x0C, 1);             // normal operation (not shutdown)
+  }
+  void reg(uint8_t addr, uint8_t data) {
+    digitalWrite(cs_, LOW);
+    shift(addr);
+    shift(data);
+    digitalWrite(cs_, HIGH);
+  }
+  void shift(uint8_t v) {
+    for (int8_t b = 7; b >= 0; b--) {
+      digitalWrite(din_, (v >> b) & 1 ? HIGH : LOW);
+      digitalWrite(clk_, HIGH);
+      digitalWrite(clk_, LOW);
+    }
+  }
+  uint8_t din_, clk_, cs_;
+  uint8_t digits_ = 8, bright_ = 8;
+};
+
+// TM1637 (the common 4- or 6-digit modules with CLK + DIO): open-drain style bus, the
+// module has its own pull-ups. Brightness 0..7.
+class Tm1637 {
+ public:
+  Tm1637(uint8_t clk, uint8_t dio) : clk_(clk), dio_(dio) {}
+
+  void begin(uint8_t digits, uint8_t brightness) {
+    digits_ = digits < 1 ? 1 : digits > 6 ? 6 : digits;
+    bright_ = brightness > 7 ? 7 : brightness;
+    pinMode(clk_, INPUT);
+    pinMode(dio_, INPUT);
+    digitalWrite(clk_, LOW);
+    digitalWrite(dio_, LOW);
+  }
+
+  void write(const uint8_t* pats, const uint8_t* map) {
+    uint8_t raw[6] = {};
+    for (uint8_t i = 0; i < digits_; i++) raw[map[i] % 6] = pats[i];  // same bit order
+    start(); byte(0x40); stop();                      // data command: auto-increment
+    start(); byte(0xC0);                              // address 0
+    for (uint8_t d = 0; d < 6; d++) byte(raw[d]);
+    stop();
+    start(); byte((uint8_t)(0x88 | bright_)); stop(); // display on + brightness
+  }
+
+  void setBrightness(uint8_t b) { bright_ = b > 7 ? 7 : b; }
+
+ private:
+  void low(uint8_t pin) { pinMode(pin, OUTPUT); }   // driven low (output latch is LOW)
+  void release(uint8_t pin) { pinMode(pin, INPUT); } // pulled high by the module
+  void bitDelay() { delayMicroseconds(5); }
+  void start() { release(clk_); release(dio_); bitDelay(); low(dio_); bitDelay(); }
+  void stop() { low(clk_); low(dio_); bitDelay(); release(clk_); bitDelay(); release(dio_); bitDelay(); }
+  void byte(uint8_t v) {
+    for (uint8_t b = 0; b < 8; b++) {
+      low(clk_);
+      if (v & (1 << b)) release(dio_); else low(dio_);
+      bitDelay();
+      release(clk_);
+      bitDelay();
+    }
+    low(clk_); release(dio_); bitDelay();  // ack clock (the ack itself is not needed)
+    release(clk_); bitDelay(); low(clk_);
+  }
+  uint8_t clk_, dio_;
+  uint8_t digits_ = 6, bright_ = 4;
 };
 
 // Remap a logical bitmask (button/lamp/wire index) through a wiring table.

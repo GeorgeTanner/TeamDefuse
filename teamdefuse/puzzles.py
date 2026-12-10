@@ -55,7 +55,7 @@ class CodeEntry:
             answer=str(cfg.get_path("radio.code", "4719")),
             prompt=str(cfg.get_path("radio.prompt", "ENTER DECRYPTION KEY")),
             allowed=frozenset(DIGITS),
-            max_length=int(cfg.get_path("radio.max_length", 12)),
+            max_length=int(cfg.get_path("radio.max_length", 5)),
             lockout=float(cfg.get_path("radio.attempt_lockout", 1.5)),
         )
 

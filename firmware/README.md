@@ -12,7 +12,7 @@ Uno Q link protocol, drivers, and the puzzle logic.
 
 The Radio module (Teensy 4.1) isn't written yet. It will use the same library, since the
 `td_core` part is plain C++. The passcode itself is checked on the Uno Q (typed on the
-numpad); the Teensy only needs to broadcast the Morse for the code it receives in
+numpad, shown on the Lightboard's 7-segment display); the Teensy only needs to broadcast the Morse for the code it receives in
 `CMD:CODE:<digits>`, and report `PROG` when a signal is locked.
 
 ## Layout
@@ -74,6 +74,8 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
 | `ARM` then `ENABLE` | starts the puzzle (Simon also needs `CMD:START:FULL`) |
 | `DIFF:1`..`3` | difficulty, applied at the next `ARM` |
 | `CMD:EJECT` | fires the Lightboard ejector |
+| `CMD:SEG:12345` | shows text on the Lightboard 7-seg (`CMD:SEG:` blanks it, `CMD:SEGBLINK:Err` blinks) |
+| `CMD:SEGTEST` | lights each 7-seg digit in turn, left to right: use this to fix `SEG_DIGIT_MAP` |
 | `CMD:SOLVE` | forces the solved state |
 
 **Status LED:**
@@ -126,6 +128,15 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
 * **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms. This feeds the hint clock
   and the facilitator console only; players never see it.
 * **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.
+* **Radio 7-segment display:** a TM1637 module (6 digits assumed) on **D2 = DIO, D3 = CLK**,
+  5 V and GND. The board only shows what the Q sends (`CMD:SEG` / `CMD:SEGBLINK`),
+  right-aligned; the Q does all the code entry and checking. It works whether or not the
+  Lightboard puzzle is enabled. In `config.h`:
+  * `SEG_DRIVER`: `SEG_TM1637` (also `SEG_MAX7219`, or `SEG_NONE` for no display).
+  * `SEG_DIGITS`, `SEG_BRIGHTNESS` (0–7).
+  * `SEG_DIGIT_MAP`: many 6-digit TM1637 boards are wired 2,1,0,5,4,3. If `CMD:SEGTEST`
+    doesn't light the digits left to right, change this. For a 4-digit module, set
+    `SEG_DIGITS 4` and map `{0,1,2,3}`. A 4-digit display can't show 5 digits, so use 6.
 
 ### Cut-the-wire (`WIRES`)
 

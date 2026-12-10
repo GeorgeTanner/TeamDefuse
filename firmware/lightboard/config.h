@@ -21,6 +21,30 @@ const uint16_t DEBOUNCE_MS = 30;
 const int8_t   PIN_EJECT      = 6;
 const uint16_t EJECT_PULSE_MS = 400;
 
+// Seven-segment display for the radio passcode (typed on the Uno Q's numpad; the Q sends
+// what to show with CMD:SEG / CMD:SEGBLINK). Pick the driver chip on your module:
+//   SEG_MAX7219  red 8-digit "MAX7219" module: DIN, CLK, CS (any pins, bit-banged)
+//   SEG_TM1637   4/6-digit "TM1637" module: CLK, DIO
+//   SEG_NONE     no display on this board
+#define SEG_NONE    0
+#define SEG_MAX7219 1
+#define SEG_TM1637  2
+#define SEG_DRIVER  SEG_TM1637
+
+const uint8_t PIN_SEG_DIN = 2;    // TM1637 DIO   | MAX7219 DIN
+const uint8_t PIN_SEG_CLK = 3;    // TM1637 CLK   | MAX7219 CLK
+const uint8_t PIN_SEG_CS  = 4;    // MAX7219 CS/LOAD only (unused for TM1637)
+const uint8_t SEG_DIGITS  = 6;    // digits on the module (TM1637 up to 6, MAX7219 up to 8).
+                                  // The 5-digit passcode needs the 6-digit TM1637 module.
+const bool    SEG_RIGHT_ALIGN = true;   // short text sits at the right end, like a safe
+const uint8_t SEG_BRIGHTNESS  = 5;      // TM1637 0..7, MAX7219 0..15
+// SEG_DIGIT_MAP[position] = the chip's digit number for that position, positions counted
+// left to right. The common 6-digit TM1637 module is wired {2,1,0,5,4,3}; some are
+// {0,1,2,3,4,5}; 4-digit ones {0,1,2,3}. 8-digit MAX7219 modules: {7,6,5,4,3,2,1,0}.
+// CMD:SEGTEST lights each position in turn (left to right) so you can check the order:
+// if the "8." doesn't walk left to right, fix this table.
+const uint8_t SEG_DIGIT_MAP[8] = {2, 1, 0, 5, 4, 3, 6, 7};
+
 // ----------------------------------------------------------------------------- wiring
 // Lamp index = row * 8 + col (row 0 = top, col 0 = left).  LAMP_OUTPUT[i] = TPIC bit.
 const uint8_t LAMP_OUTPUT[56] = {

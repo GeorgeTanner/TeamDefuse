@@ -78,10 +78,15 @@ ignore_repeats  = true            # re-entering a wrong phrase already tried is 
 # Decoded from the Morse transmissions; punched in on the numpad once the password is
 # solved. The code is sent to the Radio board (CMD:CODE:<digits>) at every ARM so the
 # Teensy broadcasts the matching signal.
+# Typed like a safe on the numpad and shown on the seven-segment display (TM1637) wired
+# to the Lightboard Nano, not on the monitor: digits fill the display, it checks itself
+# once max_length digits are in (ENTER checks early, BACKSPACE / numpad . deletes one,
+# numpad * clears). Wrong: "Err" blinks for attempt_lockout seconds. Right: "OPEn".
 code            = "35711"
-prompt          = "ENTER DECRYPTION KEY"
-attempt_lockout = 1.5
-max_length      = 12
+max_length      = 5               # digits on the display ("-----" when empty)
+attempt_lockout = 1.5             # seconds "Err" blinks after a wrong code
+check_delay     = 0.5             # pause after the last digit before it checks
+display_module  = "LIGHTBOARD"    # board the seven-segment display is wired to
 
 [captcha]
 # Becomes active when the CAPTCHA key is inserted (after the password is solved).

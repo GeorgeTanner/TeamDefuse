@@ -7,6 +7,7 @@
 #include "td_core/Core.h"
 #include "td_core/LightboardLogic.h"
 #include "td_core/Link.h"
+#include "td_core/SevenSeg.h"
 #include "td_core/SimonLogic.h"
 #include "td_core/WiresLogic.h"
 
@@ -477,6 +478,58 @@ TEST(test_debouncer) {
   CHECK(d.update(0x01, 60) == 0);
 }
 
+TEST(test_sevenseg_font_and_layout) {
+  using namespace seg;
+  CHECK(glyph('8') == (A | B | C | D | E | F | G));
+  CHECK(glyph('1') == (B | C));
+  CHECK(glyph('-') == G);
+  CHECK(glyph(' ') == 0 && glyph('#') == 0);
+  CHECK(glyph('E') == (A | D | E | F | G) && glyph('r') == (E | G));
+  CHECK(toMax7219(A) == 0x40 && toMax7219(G) == 0x01 && toMax7219(DP) == 0x80);
+  CHECK(toMax7219(glyph('8')) == 0x7F);
+
+  // 6-digit display, right-aligned: "35---" fills the right five positions.
+  SegText t(6, true);
+  uint8_t out[8];
+  t.set("35---", false, 0);
+  CHECK(t.frame(0, out));
+  CHECK(out[0] == 0 && out[1] == glyph('3') && out[2] == glyph('5'));
+  CHECK(out[3] == G && out[4] == G && out[5] == G);
+  CHECK(!t.frame(10, out));                 // unchanged picture: no rewrite needed
+
+  SegText l(6, false);                      // left-aligned
+  l.set("Err", false, 0);
+  l.frame(0, out);
+  CHECK(out[0] == glyph('E') && out[1] == glyph('r') && out[2] == glyph('r') && out[3] == 0);
+
+  t.set("1.5", false, 0);                   // '.' lights the previous digit's point
+  t.frame(0, out);
+  CHECK(out[4] == (glyph('1') | DP) && out[5] == glyph('5'));
+
+  t.set("1234567890", false, 0);            // too long: first six characters shown
+  t.frame(0, out);
+  CHECK(out[0] == glyph('1') && out[5] == glyph('6'));
+
+  t.set("", false, 0);                      // blank
+  t.frame(0, out);
+  bool blank = true;
+  for (int i = 0; i < 6; i++) blank &= out[i] == 0;
+  CHECK(blank);
+}
+
+TEST(test_sevenseg_blink) {
+  SegText t(6, true);
+  uint8_t out[8];
+  t.set("Err", true, 1000);
+  CHECK(t.frame(1000, out) && out[3] == seg::glyph('E'));   // on first
+  CHECK(!t.frame(1100, out));
+  CHECK(t.frame(1260, out) && out[3] == 0);                 // off after 250 ms
+  CHECK(t.frame(1510, out) && out[3] == seg::glyph('E'));   // back on
+  t.set("-----", false, 1600);                              // steady again
+  CHECK(t.frame(1600, out) && out[1] == seg::G);
+  CHECK(!t.frame(1900, out) && out[1] == seg::G);
+}
+
 int main() {
   RUN(test_line_parser);
   RUN(test_link_handshake_and_states);
@@ -497,6 +550,8 @@ int main() {
   RUN(test_wires_fault_when_not_reset_and_early_cuts);
   RUN(test_wires_rule_validation);
   RUN(test_debouncer);
+  RUN(test_sevenseg_font_and_layout);
+  RUN(test_sevenseg_blink);
   std::printf("\n%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

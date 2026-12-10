@@ -149,6 +149,10 @@ class Game:
         self.phase_since = 0.0          # wall clock
         self.now = 0.0                  # wall clock (monotonic), last update
         self.paused = False
+        # The radio passcode is shown on a seven-segment display wired to this module's board.
+        self.seg_module = str(cfg.get_path("radio.display_module", "LIGHTBOARD") or "")
+        self.seg_check_delay = float(cfg.get_path("radio.check_delay", 0.5))
+        self.seg_sent: tuple[str, bool] | None = None
         self._new_game_state()
 
     # ======================================================================== state
@@ -159,6 +163,7 @@ class Game:
         self.tier = 0
         self.password = CodeEntry.password(self.cfg)
         self.radio = CodeEntry.radio(self.cfg)
+        self.radio_check_at: float | None = None   # safe-style: all digits in -> check shortly
         self.password_log: list[tuple[float, str]] = []   # every password submitted (game time, text)
         self.history_open = False           # console shows the password history instead
         self.history_sort = "time"          # "time" (chronological) | "alpha" (alphabetical)
@@ -277,6 +282,11 @@ class Game:
         elif self.phase in IN_GAME and not self.paused:
             self.t += dt
             self._tick_game()
+
+        if self.radio_check_at is not None and now >= self.radio_check_at:
+            self.radio_check_at = None
+            self.radio_submit()
+        self._sync_seg()
 
     def _tick_game(self) -> None:
         # Instability rises with time
@@ -640,6 +650,8 @@ class Game:
             return
         if ev.kind == "connected":
             m.online = True
+            if ev.module == self.seg_module:
+                self.seg_sent = None             # show the passcode display again
             self._resync(m)
             if self.phase in IN_GAME:
                 self._log(f"{m.label} link restored")
@@ -865,31 +877,71 @@ class Game:
         return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text)
                 for i, (t, text) in enumerate(self.password_log)]
 
+    # ------------------------------------------------- radio passcode (seven-segment)
+    # Entered on the numpad like a safe: digits fill the display, and once all of them are
+    # in it checks itself (ENTER checks early). Wrong: "Err" blinks and it clears. Nothing
+    # about it is shown on the monitor; the Uno Q sends the display text to the board.
     def radio_text(self, digits: str) -> None:
-        if self.radio_active():
-            self.history_open = False
-        if self.radio_active() and self.radio.type_text(digits, self.now):
+        if not self.radio_active() or self.radio_check_at is not None:
+            return
+        self.history_open = False
+        if self.radio.type_text(digits, self.now):
             self.focus = "RADIO"
             self.ann.sfx("key")
+            if len(self.radio.buffer) >= self.radio.max_length:
+                self.radio_check_at = self.now + self.seg_check_delay
 
     def radio_backspace(self) -> None:
         if self.radio_active() and self.radio.backspace(self.now):
+            self.radio_check_at = None
             self.focus = "RADIO"
+            self.ann.sfx("key")
+
+    def radio_clear(self) -> None:
+        if self.radio_active() and self.radio.buffer and self.radio.accepting(self.now):
+            self.radio.buffer = ""
+            self.radio_check_at = None
             self.ann.sfx("key")
 
     def radio_submit(self) -> None:
         if not self.radio_active():
             return
+        self.radio_check_at = None
         self.focus = "RADIO"
         res = self.radio.submit(self.now)
         if res is True:
             self._module_solved("RADIO")
         elif res is False:
-            self._denied(self.radio, "KEY REJECTED", "radio_wrong")
+            self._denied(self.radio, "KEY REJECTED", "radio_wrong", flash=False)
 
-    def _denied(self, entry: CodeEntry, banner: str, trigger: str) -> None:
+    def seg_display(self) -> tuple[str, bool]:
+        """(text, blinking) for the passcode display."""
+        m = self.modules.get("RADIO")
+        if m is None or self.phase not in IN_GAME:
+            return ("", False)
+        if m.state == ModState.SOLVED:
+            return ("OPEn", False)
+        if m.state != ModState.ACTIVE:
+            return ("", False)
+        if self.now < self.radio.denied_until:
+            return ("Err", True)
+        n = self.radio.max_length
+        return (self.radio.buffer[:n] + "-" * (n - len(self.radio.buffer)), False)
+
+    def _sync_seg(self) -> None:
+        if not self.seg_module or self.seg_module not in self.modules:
+            return
+        want = self.seg_display()
+        if want == self.seg_sent:
+            return
+        text, blink = want
+        if self.bus.send(self.seg_module, protocol.cmd("SEGBLINK" if blink else "SEG", text)):
+            self.seg_sent = want          # offline: try again next tick
+
+    def _denied(self, entry: CodeEntry, banner: str, trigger: str, flash: bool = True) -> None:
         self.ann.sfx("error")
-        self._flash(banner, "alert", entry.lockout)
+        if flash:
+            self._flash(banner, "alert", entry.lockout)
         self._emit("denied", banner=banner, attempts=entry.attempts, attempt=entry.last_attempt)
         n = entry.attempts
         self._say(f"{trigger}_many" if n >= 5 and n % 3 == 2 else trigger, "low")

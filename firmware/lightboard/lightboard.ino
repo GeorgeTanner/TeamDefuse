@@ -2,10 +2,15 @@
 // 8 x 7 lamps, 42 toggles; each toggle inverts the 4 lamps around it.
 // Logic: libraries/TeamDefuse/src/td_core/LightboardLogic.h (unit-tested on a laptop).
 //
+// It also drives the seven-segment display for the radio passcode: the Uno Q reads the
+// numpad and sends what to show. The display works whatever state the puzzle is in.
+//
 // From the Uno Q: ARM (pick puzzle by DIFF) -> ENABLE (lamps on, play) -> CMD:EJECT after SOLVED
+//                 CMD:SEG:<text> (show steady), CMD:SEGBLINK:<text> (blink), CMD:SEG: (blank)
 // Reports:        PROG:<lamps correct>:56, SOLVED
 // Bench commands: ARM, ENABLE, CMD:TEST (lamp chase), CMD:EJECT, CMD:SOLVE,
-//   CMD:DEBUG:1 (LOG:TOGGLE:<t>:<0|1> on every flip)
+//   CMD:SEGTEST (each display digit in turn, to check SEG_DIGIT_MAP),
+//   CMD:DEBUG:1 (LOG:TOGGLE:<t>:<0|1> on every flip, LOG:SEG:<text> on every display change)
 #include "config.h"
 #include <TeamDefuse.h>
 #if TD_USE_WDT
@@ -22,9 +27,15 @@ TPIC6B595Chain lamps(LAMP_CHIPS, PIN_LAMP_LATCH, PIN_LAMP_OE);
 Debouncer<42> toggles(DEBOUNCE_MS);
 Pulse ejector(PIN_EJECT);
 StatusLed led;
+SegText segText(SEG_DIGITS, SEG_RIGHT_ALIGN);
+#if SEG_DRIVER == SEG_MAX7219
+Max7219 segDisplay(PIN_SEG_DIN, PIN_SEG_CLK, PIN_SEG_CS);
+#elif SEG_DRIVER == SEG_TM1637
+Tm1637 segDisplay(PIN_SEG_CLK, PIN_SEG_DIN);
+#endif
 
 bool ioOk = false, debug = false;
-uint32_t nextRead = 0, nextRetry = 0, testUntil = 0;
+uint32_t nextRead = 0, nextRetry = 0, testUntil = 0, segTestUntil = 0, segRefresh = 0;
 char msg[48];
 
 void choosePuzzle() {
@@ -54,8 +65,35 @@ struct Handler : LinkHandler {
     else if (!strcmp(name, "SOLVE")) board.forceSolve(now);
     else if (!strcmp(name, "TEST")) testUntil = now + 56 * 120;
     else if (!strcmp(name, "DEBUG")) debug = atoi(arg) != 0;
+    else if (!strcmp(name, "SEG") || !strcmp(name, "SEGBLINK")) {
+      segText.set(arg, name[3] == 'B', now);
+      segTestUntil = 0;
+      if (debug) {
+        snprintf(msg, sizeof msg, "SEG:%s%s", arg, name[3] == 'B' ? ":BLINK" : "");
+        qlink.log(msg);
+      }
+    } else if (!strcmp(name, "SEGTEST")) segTestUntil = now + SEG_DIGITS * 600;
   }
 } handler;
+
+// Seven-segment display: written when the picture changes (blink) and re-sent every
+// second anyway so a glitch can't leave it wrong.
+void updateDisplay(uint32_t now) {
+#if SEG_DRIVER != SEG_NONE
+  uint8_t pats[SegText::MAX_DIGITS];
+  bool changed = segText.frame(now, pats);
+  if ((int32_t)(segTestUntil - now) > 0) {   // CMD:SEGTEST: "8." on one position at a time
+    uint8_t pos = (uint8_t)(SEG_DIGITS - 1 - ((segTestUntil - now) / 600) % SEG_DIGITS);
+    for (uint8_t i = 0; i < SEG_DIGITS; i++) pats[i] = i == pos ? 0xFF : 0;
+    changed = true;
+  }
+  if (!changed && (int32_t)(now - segRefresh) < 0) return;
+  segDisplay.write(pats, SEG_DIGIT_MAP);
+  segRefresh = now + 1000;
+#else
+  (void)now;
+#endif
+}
 
 void forwardEvents() {
   Event e;
@@ -107,6 +145,10 @@ void setup() {
   lamps.setBrightness(LAMP_BRIGHTNESS);
   ejector.begin();
   led.begin();
+#if SEG_DRIVER != SEG_NONE
+  segDisplay.begin(SEG_DIGITS, SEG_BRIGHTNESS);
+#endif
+  segText.clear(millis());
   choosePuzzle();
   board.arm();
   qlink.begin(io, handler, millis());
@@ -125,6 +167,7 @@ void loop() {
   board.update(toggles.stable(), now);
   forwardEvents();
   ejector.update(now);
+  updateDisplay(now);
 
   uint64_t l = board.lamps(now);
   if ((int32_t)(testUntil - now) > 0) l = 1ULL << (55 - ((testUntil - now) / 120) % 56);

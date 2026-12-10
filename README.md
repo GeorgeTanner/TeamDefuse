@@ -28,7 +28,8 @@ python -m teamdefuse --sim --windowed --fast
   buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
   finale, `5`–`8` unplug or replug a board.
 * Type the password on the keyboard (default `Anfi3ld!`, case-sensitive, any characters) and press Enter. After that, type
-  the radio passcode on the numpad or number row (default `35711`) and press Enter.
+  the radio passcode on the numpad or number row (default `35711`). It shows on the 7-segment
+  display (in the simulator, the "SIM 7-SEG" box on screen), not on the monitor. See Radio below.
 * The facilitator console shows the current answers.
 * **Ctrl+Shift+M** opens the facilitator console. **Ctrl+Shift+Enter** starts the game or
   skips the intro.
@@ -74,7 +75,14 @@ python -m teamdefuse --sim --windowed --fast
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
-     the passcode (`radio.code`) into the numpad. The screen has an entry like the password's.
+     the passcode (`radio.code`, up to 5 digits) into the numpad, like a safe. The monitor shows
+     nothing: the code appears on the TM1637 7-segment display on the Lightboard Nano
+     (`radio.display_module`), which the Q drives with `CMD:SEG:<text>` / `CMD:SEGBLINK:<text>`.
+     * Empty shows `-----`; digits fill in from the left.
+     * After the 5th digit the code is checked automatically (`radio.check_delay`, 0.5 s).
+       Enter checks a shorter code early.
+     * Backspace, Delete or numpad `.` deletes a digit; numpad `*` or Esc clears.
+     * Wrong: `Err` blinks for `radio.attempt_lockout` seconds, then it clears. Right: `OPEn`.
      The code is sent to the Teensy at every ARM (`CMD:CODE:<digits>`).
    * **CAPTCHA** starts when its key is inserted. The questions and coloured answers are on
      screen; each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from

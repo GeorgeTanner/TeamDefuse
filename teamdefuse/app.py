@@ -190,16 +190,18 @@ class App:
                 if entry:
                     entry[1](self.bus, self.hw, g)
                 return
-        # After the password, the numpad (or number row) feeds the radio passcode.
-        # Digits are taken from KEYDOWN so they work with NumLock on or off.
+        # After the password, the numpad (or number row) feeds the radio passcode, shown on
+        # the seven-segment display. Digits come from KEYDOWN so NumLock on or off both work.
         if g.radio_active():
             name = pygame.key.name(ev.key).strip("[]")
             if len(name) == 1 and name.isdigit():
                 g.radio_text(name)
             elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 g.radio_submit()
-            elif ev.key == pygame.K_BACKSPACE:
+            elif ev.key in (pygame.K_BACKSPACE, pygame.K_DELETE, pygame.K_KP_PERIOD):
                 g.radio_backspace()
+            elif ev.key in (pygame.K_KP_MULTIPLY, pygame.K_ESCAPE):
+                g.radio_clear()
             return
         if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             g.password_submit()
@@ -230,10 +232,37 @@ class App:
         if self.fac.open:
             self.fac.draw(self.logical, self.renderer, now)
             glitch = 0.0                    # keep the console readable
+        if self.sim:
+            self.draw_sim_seg(now)
         if self.sim and self.show_sim_help:
             self.draw_sim_help()
         self.crt.present(self.logical, self.screen, glitch, now)
         pygame.display.flip()
+
+    def draw_sim_seg(self, now: float) -> None:
+        """Simulator only: what the Lightboard's seven-segment display is showing (the radio
+        passcode), drawn in the bottom-right corner since there's no real display."""
+        from .sim import seg_patterns
+
+        sm = getattr(self.bus, "mods", {}).get(self.game.seg_module)
+        if sm is None or not sm.seg[0]:
+            return
+        text, blink = sm.seg
+        r, th = self.renderer, self.theme
+        rect = pygame.Rect(794, 448, 150, 74)
+        r.shade(self.logical, rect, 240)
+        r.box(self.logical, rect, th.warn, title="SIM 7-SEG", fill=False)
+        on_col, off_col = (255, 40, 30), (55, 12, 10)
+        lit = not blink or int(now * 4) % 2 == 0
+        w, h, k = 16, 30, 3
+        for i, pat in enumerate(seg_patterns(text)):
+            x, y = rect.left + 14 + i * (w + 6), rect.top + 26
+            segs = [(x + k, y, w - 2 * k, k), (x + w - k, y + k, k, h // 2 - k),
+                    (x + w - k, y + h // 2, k, h // 2 - k), (x + k, y + h - k, w - 2 * k, k),
+                    (x, y + h // 2, k, h // 2 - k), (x, y + k, k, h // 2 - k),
+                    (x + k, y + h // 2 - k // 2, w - 2 * k, k)]
+            for bit, seg in enumerate(segs):
+                r.fill(self.logical, on_col if lit and pat & (1 << bit) else off_col, seg)
 
     def draw_sim_help(self) -> None:
         from .sim import SIM_KEYS
