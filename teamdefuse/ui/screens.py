@@ -40,7 +40,7 @@ INTRO_LINES = [
 # events from the game -> operator mood (seconds it lasts)
 # how many lines of trace each event types (purely decorative code)
 # how much each event speeds up the (purely decorative) trace typing; it eases back down
-ENERGY = {"key": 0.12, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
+ENERGY = {"key": 0.12, "repeat": 0.3, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
           "progress": 0.3, "dnp": 0.8, "simon_start": 1.8, "simon_end": 1.0, "finale": 2.0,
           "activated": 0.5, "time": 0.3, "start": 1.0, "end": 2.0, "resumed": 0.6}
 
@@ -474,14 +474,17 @@ class Renderer:
         feedback): every clue is in the operator manual."""
         th = self.th
         denied = now < entry.denied_until
+        repeat = now < getattr(entry, "repeat_until", 0.0)
         self.box(surf, r, th.alert if denied else None, title=title)
         top = r.top + (r.height - 190) // 2
         self.t(surf, entry.prompt, (r.left + 24, top), 30, th.fg)
         field = pygame.Rect(r.left + 24, top + 54, r.width - 48, 70)
-        self.outline(surf, th.alert if denied else th.dim, field, 2)
+        self.outline(surf, th.alert if denied else th.warn if repeat else th.dim, field, 2)
         if denied:
             if self.blink(now, 3):
                 self.t(surf, denied_text, field.center, 50, th.alert, "center")
+        elif repeat:
+            self.t(surf, "ALREADY ATTEMPTED", field.center, 40, th.warn, "center")
         else:
             s = entry.buffer + ("_" if self.blink(now, 2) else " ")
             self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft")

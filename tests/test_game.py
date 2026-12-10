@@ -136,7 +136,7 @@ def test_password_accepts_symbols_and_digits(rig):
 
 
 def test_password_case_insensitive_option():
-    r = Rig(password={"case_sensitive": False})
+    r = Rig(password={"case_sensitive": False, "max_length": 24})
     g = r.to_running()
     g.password_text(" ".join(g.password.answer.lower()))
     g.password_submit()
@@ -495,3 +495,32 @@ def test_buttons_answer_captcha_when_its_key_is_in(rig):
     rig.hw.button(q.options.index(q.answer))
     rig.tick(0.1)
     assert g.captcha.index == 1 and not g.history_open
+
+
+def test_password_max_length_is_ten(rig):
+    g = rig.to_running()
+    g.password_text("ABCDEFGHIJKLMNOP")
+    assert g.password.buffer == "ABCDEFGHIJ"
+
+
+def test_repeated_wrong_password_is_not_counted(rig):
+    g = rig.to_running()
+    for word in ("Falcon", "Hammer"):
+        g.password_text(word)
+        g.password_submit()
+        rig.tick(2)
+    assert g.password.attempts == 2
+    g.password_text("Falcon")                          # same as before: not counted
+    g.password_submit()
+    assert g.password.attempts == 2
+    assert g.password.denied_until <= g.now            # no ACCESS DENIED lockout
+    assert g.now < g.password.repeat_until             # ALREADY ATTEMPTED shown instead
+    assert [e for _t, e in g.password_log] == ["Falcon", "Hammer"]
+    rig.tick(1.1)
+    g.password_text("falcon")                          # different case is a new entry
+    g.password_submit()
+    assert g.password.attempts == 3
+    rig.tick(2)
+    g.password_text(g.password.answer)                 # the answer still works afterwards
+    g.password_submit()
+    assert g.password.solved

@@ -23,12 +23,15 @@ class CodeEntry:
     case_sensitive: bool = False     # True: typed exactly as entered, must match exactly
     max_length: int = 24
     lockout: float = 1.5
+    ignore_repeats: bool = False     # a wrong entry tried before is not counted again
 
     buffer: str = ""
     attempts: int = 0
     denied_until: float = 0.0
     solved: bool = False
     last_attempt: str = ""
+    tried: set = field(default_factory=set)
+    repeat_until: float = 0.0        # "ALREADY ATTEMPTED" shown until then
 
     @classmethod
     def password(cls, cfg) -> "CodeEntry":
@@ -40,9 +43,10 @@ class CodeEntry:
             answer=str(answer),
             prompt=str(cfg.get_path("password.prompt", "ENTER OVERRIDE PHRASE")),
             allowed=None,                     # letters, digits, symbols: anything printable
-            max_length=int(cfg.get_path("password.max_length", 24)),
+            max_length=int(cfg.get_path("password.max_length", 10)),
             lockout=float(cfg.get_path("password.attempt_lockout", 1.5)),
             case_sensitive=bool(cfg.get_path("password.case_sensitive", True)),
+            ignore_repeats=bool(cfg.get_path("password.ignore_repeats", True)),
         )
 
     @classmethod
@@ -56,7 +60,11 @@ class CodeEntry:
         )
 
     def accepting(self, now: float) -> bool:
-        return not self.solved and now >= self.denied_until
+        return not self.solved and now >= self.denied_until and now >= self.repeat_until
+
+    def key(self, guess: str) -> str:
+        """What counts as "the same entry" (matches how answers are compared)."""
+        return guess.strip() if self.case_sensitive else _norm(guess)
 
     def type_text(self, text: str, now: float) -> bool:
         if not self.accepting(now):
@@ -75,15 +83,23 @@ class CodeEntry:
         self.buffer = self.buffer[:-1]
         return True
 
-    def submit(self, now: float) -> bool | None:
-        """True = granted, False = denied, None = nothing to submit / locked out."""
+    def submit(self, now: float) -> bool | str | None:
+        """True = granted, False = denied, "repeat" = a wrong entry already tried (not
+        counted), None = nothing to submit / locked out."""
         if not self.accepting(now) or not self.buffer.strip():
             return None
+        if self.ignore_repeats and not self.matches(self.buffer) and self.key(self.buffer) in self.tried:
+            # Already tried: not counted, not logged, no "ACCESS DENIED" lockout.
+            self.last_attempt = self.buffer
+            self.buffer = ""
+            self.repeat_until = now + min(1.0, self.lockout)
+            return "repeat"
         self.attempts += 1
         self.last_attempt = self.buffer
         if self.matches(self.buffer):
             self.solved = True
             return True
+        self.tried.add(self.key(self.buffer))
         self.buffer = ""
         self.denied_until = now + self.lockout
         return False

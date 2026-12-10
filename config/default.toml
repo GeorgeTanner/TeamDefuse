@@ -68,7 +68,9 @@ case_sensitive  = true          # typed text shows exactly as entered; must matc
                                 # (false: case, spaces and punctuation are ignored)
 prompt          = "ENTER OVERRIDE PHRASE"
 attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typing
-max_length      = 24
+max_length      = 10              # characters that can be typed
+ignore_repeats  = true            # re-entering a wrong phrase already tried is not counted
+                                  # (shows ALREADY ATTEMPTED; no lockout, no log entry)
 
 [radio]
 # Decoded from the Morse transmissions; punched in on the numpad once the password is

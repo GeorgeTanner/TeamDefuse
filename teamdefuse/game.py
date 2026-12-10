@@ -800,6 +800,10 @@ class Game:
             return
         self.history_open = False
         res = self.password.submit(self.now)
+        if res == "repeat":
+            self.ann.sfx("blip")
+            self._emit("repeat", attempt=self.password.last_attempt)
+            return
         if res is not None:
             self.password_log.append((self.t, self.password.last_attempt))
         if res is True:
@@ -956,6 +960,8 @@ class Game:
         self.warned = set(snap.get("warned", []))
         self.events = [LogEntry(t, txt) for t, txt in snap.get("events", [])]
         self.password_log = [(float(t), str(txt)) for t, txt in snap.get("password_log", [])]
+        self.password.attempts = len(self.password_log)
+        self.password.tried = {self.password.key(txt) for _t, txt in self.password_log}
         for n, d in snap["modules"].items():
             if n in self.modules:
                 m = self.modules[n]

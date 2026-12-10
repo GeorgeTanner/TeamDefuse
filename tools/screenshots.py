@@ -55,6 +55,8 @@ def main() -> None:
     assert g.history_open and app.fac.peek
     key(pygame.K_z, "z"); key(pygame.K_ESCAPE); run(0.3)
     assert not g.history_open and not app.fac.open
+    g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
+    run(1.0)
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
     run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")
