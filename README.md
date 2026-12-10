@@ -5,7 +5,8 @@ Python 3.8+ with pygame (on Python < 3.11 also `pip install tomli`). It runs on 
 inputs.
 
 On Windows, double-click **`Start TeamDefuse.bat`** to run it on your PC (simulated boards,
-in a window). From a terminal:
+in a window), and **`Update TeamDefuse.bat`** to download the latest files (git pull).
+From a terminal:
 
 ```
 python -m teamdefuse --sim --windowed --fast      # laptop: everything simulated
