@@ -40,7 +40,7 @@ INTRO_LINES = [
 # events from the game -> operator mood (seconds it lasts)
 # how many lines of trace each event types (purely decorative code)
 # how much each event speeds up the (purely decorative) trace typing; it eases back down
-ENERGY = {"key": 0.12, "repeat": 0.3, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
+ENERGY = {"key": 0.2, "repeat": 0.3, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
           "progress": 0.3, "dnp": 0.8, "simon_start": 1.8, "simon_end": 1.0, "finale": 2.0,
           "activated": 0.5, "time": 0.3, "start": 1.0, "end": 2.0, "resumed": 0.6}
 
@@ -62,7 +62,7 @@ class Renderer:
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
         self._buffers = ("", "")
-        self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 32.0)))
+        self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 4.0)))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 

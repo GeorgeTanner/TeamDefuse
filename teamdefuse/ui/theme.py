@@ -16,11 +16,11 @@ FONTS = {
 _REFERENCE = "VT323-Regular.ttf"
 
 # Faces for particular text, used where a draw call passes face=...: the countdown clocks
-# ("timer") and the typed password / passcode ("entry"). Each is sized to set its sample
+# ("timer") and the typed password / passcode and the password history ("entry"). Each is sized to set its sample
 # as wide as Courier Prime would (capped by the last value), so it fits the same boxes.
 FACES = {
     "timer": ("Orbitron-Bold.ttf", "44:47", 1.25),
-    "entry": ("CourierPrime-Bold.ttf", "Anfi3ld!_W", 1.25),
+    "entry": ("Orbitron-Bold.ttf", "Anfi3ld!_W", 1.25),
 }
 _SAMPLE = "ACCESS CONTROL 0123 Anfi3ld!"
 

@@ -58,9 +58,9 @@ python -m teamdefuse --sim --windowed --fast
    display is the boxed green-CRT layout: header `TEAMDEFUSE // <TEAM OR COMPANY NAME>`
    (set `branding.client`, or type it before a session in the facilitator console with
    `N`), subsystems, cartridge bays, the detonation timer and one console. No AI text on
-   screen (the AI is heard); a SYSTEM TRACE panel types a continuous, methodical stream
-   of random-looking code (memory scans, assembly routines, key loops, handshakes) at a
-   steady pace (`display.trace_speed`); player actions speed it up for a while.
+   screen (the AI is heard); a SYSTEM TRACE panel types out endless C-style firmware
+   source, hackertyper style: slowly when calm (`display.trace_speed`), while every
+   keystroke dumps a chunk of code and bigger moments (solves, cartridges) dump whole blocks.
    It is purely decorative
    * **Password history:** every password submitted is logged. CAPTCHA button 1 shows /
      hides the list on the console, button 2 switches between chronological (numbered,

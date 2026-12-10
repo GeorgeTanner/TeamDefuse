@@ -26,7 +26,8 @@ glow           = 0.3            # phosphor bloom around text 0..1 (0 = razor sha
 flicker        = true
 glitch         = true           # glitch amount rises as the AI becomes unstable
 trace_speed    = 4.0            # SYSTEM TRACE typing speed (characters/second) when calm;
-                                # player activity speeds it up for a few seconds
+                                # every keystroke dumps a chunk of code (hackertyper style)
+                                # and activity keeps it fast for a few seconds
 
 [audio]
 enabled       = true
