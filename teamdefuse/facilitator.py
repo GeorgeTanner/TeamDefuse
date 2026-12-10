@@ -9,6 +9,7 @@ from typing import Callable
 import pygame
 
 from .game import IN_GAME, Game, ModState, Phase, SimonState
+from . import BUILD
 from .hardware import HwEvent
 
 log = logging.getLogger("facilitator")
@@ -38,6 +39,7 @@ class Facilitator:
         self.audio = audio
         self.message = ""
         self.confirm: Action | None = None
+        self.last_key = ""     # shown in the console, to diagnose keys that seem to do nothing
         self.peek = False      # console shrunk to a strip so the game screen is visible
         g = game
         ig = lambda: g.phase in IN_GAME  # noqa: E731
@@ -165,8 +167,8 @@ class Facilitator:
             elif ev.unicode.isdigit():
                 self.pin_buf += ev.unicode
             return
-        name = pygame.key.name(ev.key).upper()
-        name = {"=": "EQUALS", "-": "MINUS", "[+]": "EQUALS", "[-]": "MINUS"}.get(name, name)
+        name = self._key_name(ev)
+        self.last_key = name or f"#{ev.key}"
         if self.confirm:
             if name == "Y" or ev.key == pygame.K_RETURN:
                 self._run(self.confirm)
@@ -182,6 +184,21 @@ class Facilitator:
                 else:
                     self._run(a)
                 return
+        if len(name) == 1:
+            self.message = f"[{name}] DOES NOTHING HERE"
+
+    @staticmethod
+    def _key_name(ev: pygame.event.Event) -> str:
+        """Action letter for a key press. Uses the key name, falling back to the typed
+        character, so letters work whatever the keyboard layout or platform reports."""
+        name = pygame.key.name(ev.key).upper()
+        if len(name) != 1 or not name.isalnum():
+            uni = (getattr(ev, "unicode", "") or "").upper()
+            if len(uni) == 1 and uni.isalnum():
+                name = uni
+            elif pygame.K_a <= ev.key <= pygame.K_z:
+                name = chr(ev.key).upper()
+        return {"=": "EQUALS", "-": "MINUS", "[+]": "EQUALS", "[-]": "MINUS", "+": "EQUALS"}.get(name, name)
 
     def _run(self, a: Action) -> None:
         log.info("facilitator: %s", a.label)
@@ -207,7 +224,7 @@ class Facilitator:
             return
         rect = pygame.Rect(470, 20, 476, 500)
         r.shade(surf, rect, 225)
-        r.box(surf, rect, th.warn, title="FACILITATOR CONSOLE", fill=False)
+        r.box(surf, rect, th.warn, title=f"FACILITATOR CONSOLE  {BUILD}", fill=False)
         x, y = rect.left + 16, rect.top + 18
         if not self.authed:
             r.t(surf, "ENTER PIN:  " + "*" * len(self.pin_buf), (x, y + 20), 26, th.warn)
@@ -257,6 +274,8 @@ class Facilitator:
         if self.message:
             r.t(surf, self.message, (x, rect.bottom - 30), 20, th.warn, glow=False)
         r.t(surf, "[TAB] PEEK   [ESC] CLOSE", (rect.right - 16, rect.bottom - 30), 18, th.dim, "topright", glow=False)
+        if self.last_key:
+            r.t(surf, f"LAST KEY {self.last_key}", (rect.right - 16, rect.bottom - 50), 16, th.dim, "topright", glow=False)
 
     def _draw_peek(self, surf: pygame.Surface, r) -> None:
         """Console shrunk to one strip along the bottom edge; all its keys still work."""
@@ -267,7 +286,7 @@ class Facilitator:
         key = "IN" if self.game.captcha.key_on else "OUT"
         r.t(surf, f"CONSOLE  [K] KEY {key}   [Z] RED  [X] GREEN  [C] BLUE  [B] YELLOW",
             (10, rect.top + 4), 16, th.warn, glow=False)
-        r.t(surf, "[TAB] FULL  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)
+        r.t(surf, f"KEY {self.last_key or '-'}   [TAB] FULL  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)
         if self.message:
             w = r.th.width(self.message, 16)
             box = pygame.Rect(0, rect.top - 24, int(w) + 20, 24)
