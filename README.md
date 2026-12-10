@@ -4,6 +4,9 @@ Game state machine, CRT-style screen, AI voice and sound for the TeamDefuse bomb
 Python 3.8+ with pygame (on Python < 3.11 also `pip install tomli`). It runs on the Uno Q's Debian side and on any laptop with simulated
 inputs.
 
+On Windows, double-click **`Start TeamDefuse.bat`** to run it on your PC (simulated boards,
+in a window). From a terminal:
+
 ```
 python -m teamdefuse --sim --windowed --fast      # laptop: everything simulated
 python -m teamdefuse                              # Uno Q: real boards, fullscreen
