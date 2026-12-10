@@ -62,6 +62,10 @@ python -m teamdefuse --sim --windowed --fast
    of random-looking code (memory scans, assembly routines, key loops, handshakes) at a
    steady pace (`display.trace_speed`); player actions speed it up for a while.
    It is purely decorative
+   * **Password history:** every password submitted is logged. CAPTCHA button 1 shows /
+     hides the list on the console, button 2 switches between chronological (numbered,
+     timestamped) and A-Z (each entry once, with how often it was tried). Typing closes it.
+     Once the CAPTCHA key is in, the buttons answer the CAPTCHA questions instead.
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches

@@ -45,6 +45,11 @@ def main() -> None:
     assert g.phase.value == "RUNNING", g.phase
     run(3); g.password_text("Anf"); run(0.5); shot("05_password_typing")
     g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
+    for w in ("Hammer", "anfield", "Bravo7", "Anfield!"):   # a few wrong guesses for the history
+        g.password_text(w); g.password_submit(); run(1.7)
+    hw.button(0); run(0.5); shot("06b_history_chronological")
+    hw.button(1); run(0.5); shot("06c_history_alphabetical")
+    hw.button(0); run(0.3)
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
     run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")

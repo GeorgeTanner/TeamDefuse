@@ -159,6 +159,9 @@ class Game:
         self.tier = 0
         self.password = CodeEntry.password(self.cfg)
         self.radio = CodeEntry.radio(self.cfg)
+        self.password_log: list[tuple[float, str]] = []   # every password submitted (game time, text)
+        self.history_open = False           # console shows the password history instead
+        self.history_sort = "time"          # "time" (chronological) | "alpha" (alphabetical)
         self.captcha_available = False      # password solved: key can now be inserted
         self.focus = "RADIO"                # which console has the screen when both are live
         self.captcha = CaptchaPuzzle.from_config(self.cfg)
@@ -723,7 +726,12 @@ class Game:
                 if self.captcha.key_on:
                     self.focus = "CAPTCHA"
         elif ev.kind == "captcha_button":
-            self.captcha_press(ev.a)
+            # While the CAPTCHA terminal is live (key in) the buttons answer its questions;
+            # otherwise button 1 shows/hides the password history and button 2 changes its sort.
+            if self.modules["CAPTCHA"].state == ModState.ACTIVE and self.captcha.key_on:
+                self.captcha_press(ev.a)
+            else:
+                self.history_button(ev.a)
 
     def _activate_captcha(self) -> None:
         self._activate("CAPTCHA")
@@ -776,23 +784,59 @@ class Game:
         return m is not None and self.phase in IN_GAME and not self.inputs_frozen and m.state == ModState.ACTIVE
 
     def password_text(self, text: str) -> None:
-        if self.password_active() and self.password.type_text(text, self.now):
-            self.ann.sfx("key")
+        if self.password_active():
+            self.history_open = False           # typing brings the entry field back
+            if self.password.type_text(text, self.now):
+                self.ann.sfx("key")
 
     def password_backspace(self) -> None:
-        if self.password_active() and self.password.backspace(self.now):
-            self.ann.sfx("key")
+        if self.password_active():
+            self.history_open = False
+            if self.password.backspace(self.now):
+                self.ann.sfx("key")
 
     def password_submit(self) -> None:
         if not self.password_active():
             return
+        self.history_open = False
         res = self.password.submit(self.now)
+        if res is not None:
+            self.password_log.append((self.t, self.password.last_attempt))
         if res is True:
             self._module_solved("PASSWORD")
         elif res is False:
             self._denied(self.password, "ACCESS DENIED", "password_wrong")
 
+    # ---------------------------------------------------------- password history
+    def history_button(self, button: int) -> None:
+        """CAPTCHA button 1: show/hide previous password entries; button 2: change the sort."""
+        if self.phase not in IN_GAME or self.inputs_frozen or button not in (0, 1):
+            return
+        if button == 0:
+            self.history_open = not self.history_open
+        else:
+            if self.history_open:
+                self.history_sort = "alpha" if self.history_sort == "time" else "time"
+            self.history_open = True
+        self.ann.sfx("blip")
+        self._emit("history", open=self.history_open, sort=self.history_sort)
+
+    def password_history(self) -> list[tuple[str, str]]:
+        """Rows for the history view as (left, entry).
+        Chronological: every attempt in order, "#03 02:14". Alphabetical: each distinct
+        entry once (case-insensitive order), with how many times it was tried."""
+        if self.history_sort == "alpha":
+            counts: dict[str, int] = {}
+            for _t, text in self.password_log:
+                counts[text] = counts.get(text, 0) + 1
+            rows = sorted(counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
+            return [(f"x{n}" if n > 1 else "", text) for text, n in rows]
+        return [(f"#{i + 1:02d}  {int(t) // 60:02d}:{int(t) % 60:02d}", text)
+                for i, (t, text) in enumerate(self.password_log)]
+
     def radio_text(self, digits: str) -> None:
+        if self.radio_active():
+            self.history_open = False
         if self.radio_active() and self.radio.type_text(digits, self.now):
             self.focus = "RADIO"
             self.ann.sfx("key")
@@ -893,6 +937,7 @@ class Game:
             "phase": self.phase.value, "t": self.t, "penalty": self.penalty, "strikes": self.strikes,
             "modules": {n: {"state": m.state.value, "hints": m.hints_given} for n, m in self.modules.items()},
             "captcha_index": self.captcha.index,
+            "password_log": self.password_log[-200:],
             "simon": self.simon.value, "simon_runs": self.simon_runs, "simon_due": self.simon_due,
             "simon_repeat_pending": self.simon_repeat_pending,
             "slot_locked": self.slot_locked, "warned": sorted(self.warned),
@@ -910,6 +955,7 @@ class Game:
         self.tier = sum(1 for x in self.tiers if self.t >= x)
         self.warned = set(snap.get("warned", []))
         self.events = [LogEntry(t, txt) for t, txt in snap.get("events", [])]
+        self.password_log = [(float(t), str(txt)) for t, txt in snap.get("password_log", [])]
         for n, d in snap["modules"].items():
             if n in self.modules:
                 m = self.modules[n]

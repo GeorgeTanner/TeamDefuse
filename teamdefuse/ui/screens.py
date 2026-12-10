@@ -40,7 +40,7 @@ INTRO_LINES = [
 # events from the game -> operator mood (seconds it lasts)
 # how many lines of trace each event types (purely decorative code)
 # how much each event speeds up the (purely decorative) trace typing; it eases back down
-ENERGY = {"key": 0.12, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
+ENERGY = {"key": 0.12, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
           "progress": 0.3, "dnp": 0.8, "simon_start": 1.8, "simon_end": 1.0, "finale": 2.0,
           "activated": 0.5, "time": 0.3, "start": 1.0, "end": 2.0, "resumed": 0.6}
 
@@ -395,7 +395,9 @@ class Renderer:
         radio = game.modules.get("RADIO")
         radio_live = radio is not None and radio.state == ModState.ACTIVE
         captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on
-        if captcha_live and (game.focus == "CAPTCHA" or not radio_live):
+        if game.history_open and not captcha_live:
+            self.draw_history(surf, game, now, CONSOLE)
+        elif captcha_live and (game.focus == "CAPTCHA" or not radio_live):
             self.draw_captcha(surf, game, now, CONSOLE)
         elif radio_live:
             self.draw_code_entry(surf, now, CONSOLE, game.radio, "SIGNAL DECRYPTION", "KEY REJECTED")
@@ -509,6 +511,42 @@ class Renderer:
         if cp.revealed:
             self.t(surf, "DECRYPTED: " + "  |  ".join(cp.revealed), (r.left + 24, r.bottom - 14), 20, th.warn,
                    "bottomleft", glow=False)
+
+    def draw_history(self, surf, game: Game, now: float, r: pygame.Rect):
+        """Previous password entries, chronological or alphabetical (CAPTCHA buttons 1 / 2)."""
+        th = self.th
+        alpha = game.history_sort == "alpha"
+        self.box(surf, r, title="ACCESS LOG  //  " + ("A-Z" if alpha else "CHRONOLOGICAL"))
+        rows = game.password_history()
+        size, pitch = 26, 30
+        top, bottom = r.top + 26, r.bottom - 50
+        fit = max(1, (bottom - top) // pitch)
+        if not rows:
+            self.t(surf, "NO ENTRIES LOGGED", (r.centerx, (top + bottom) // 2), 30, th.dim, "center")
+        else:
+            more = len(rows) - fit
+            if more > 0:   # chronological: keep the latest; A-Z: keep the start of the alphabet
+                rows = rows[-fit:] if not alpha else rows[:fit - 1]
+            y = top
+            if more > 0 and not alpha:
+                self.t(surf, f"... {more} EARLIER", (r.left + 24, y), 20, th.dim, glow=False)
+                y += pitch
+                rows = rows[1:]
+            for left, entry in rows:
+                self.t(surf, left, (r.left + 24, y), size, th.dim, glow=False)
+                self.t(surf, entry, (r.left + (190 if not alpha else 90), y), size, th.hi)
+                y += pitch
+            if more > 0 and alpha:
+                self.t(surf, f"... {more + 1} MORE", (r.left + 24, y), 20, th.dim, glow=False)
+        # which button does what
+        names = game.captcha.buttons
+        x = r.left + 24
+        for i, label in enumerate(("CLOSE", "SORT")):
+            name = names[i] if i < len(names) else "?"
+            self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), (x, r.bottom - 36, 18, 18))
+            x = self.t(surf, label, (x + 26, r.bottom - 39), 22, th.dim, glow=False).right + 30
+        self.t(surf, f"{len(game.password_log)} ATTEMPTS", (r.right - 24, r.bottom - 39), 22, th.dim,
+               "topright", glow=False)
 
     def draw_idle(self, surf, now: float, r: pygame.Rect):
         th = self.th

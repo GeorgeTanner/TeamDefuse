@@ -65,11 +65,11 @@ class Theme:
             self._cache.move_to_end(key)
             return surf
         f = self.font(size, face)
-        main = f.render(s, True, colour)
+        main = self._render(f, s, colour)
         if glow and self.glow > 0 and s.strip():
             # Thin bloom: a dim copy nudged one native pixel each way, under crisp text.
             g = tuple(int(ch * self.glow) for ch in colour)
-            halo = f.render(s, True, g)
+            halo = self._render(f, s, g)
             o = max(1, round(self.scale * 0.6))
             w, h = main.get_size()
             surf = pygame.Surface((w + 2 * o, h + 2 * o), pygame.SRCALPHA)
@@ -82,6 +82,27 @@ class Theme:
         if len(self._cache) > 800:
             self._cache.popitem(last=False)
         return surf
+
+    @staticmethod
+    def _render(f: pygame.font.Font, s: str, colour) -> pygame.Surface:
+        """Render text exactly as typed. The font would merge pairs like "fi" / "fl" into a
+        single ligature glyph, which must not happen for passwords: such strings are
+        rendered in pieces split between the letters and joined (monospace, so widths add up)."""
+        parts, start = [], 0
+        for i in range(1, len(s)):
+            if s[i - 1] == "f" and s[i] in "filt":
+                parts.append(s[start:i])
+                start = i
+        if not parts:
+            return f.render(s, True, colour)
+        parts.append(s[start:])
+        imgs = [f.render(p, True, colour) for p in parts]
+        out = pygame.Surface((sum(i.get_width() for i in imgs), max(i.get_height() for i in imgs)), pygame.SRCALPHA)
+        x = 0
+        for img in imgs:
+            out.blit(img, (x, 0))
+            x += img.get_width()
+        return out
 
     def width(self, s: str, size: int, face: str = "vt") -> float:
         """Text width in layout units."""

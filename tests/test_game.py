@@ -461,3 +461,37 @@ def test_hint_clock_ignores_time_spent_in_simon():
     assert not any(s.startswith("hint_") for s in r.ann.said)
     r.tick(10)
     assert any(s.startswith("hint_") for s in r.ann.said)
+
+
+def test_password_history_toggle_and_sort(rig):
+    g = rig.to_running()
+    for word in ("zeta", "Alpha", "mike", "alpha"):
+        g.password_text(word)
+        g.password_submit()
+        rig.tick(2)
+    assert [e for _t, e in g.password_log] == ["zeta", "Alpha", "mike", "alpha"]
+    rig.hw.button(0)                                   # button 1: open history
+    rig.tick(0.1)
+    assert g.history_open and g.history_sort == "time"
+    assert [e for _l, e in g.password_history()] == ["zeta", "Alpha", "mike", "alpha"]
+    rig.hw.button(1)                                   # button 2: alphabetical
+    rig.tick(0.1)
+    assert g.history_sort == "alpha"
+    assert [e for _l, e in g.password_history()] == ["Alpha", "alpha", "mike", "zeta"]
+    rig.hw.button(1)                                   # and back to chronological
+    rig.tick(0.1)
+    assert g.history_sort == "time"
+    g.password_text("x")                               # typing closes the history
+    assert not g.history_open
+    assert g.captcha.index == 0                        # buttons didn't answer the CAPTCHA
+
+
+def test_buttons_answer_captcha_when_its_key_is_in(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.toggle_key()
+    rig.tick(0.1)
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.tick(0.1)
+    assert g.captcha.index == 1 and not g.history_open
