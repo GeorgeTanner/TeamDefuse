@@ -99,7 +99,8 @@ class App:
         logical = (round(960 * scale), round(540 * scale))
         self.logical = pygame.Surface(logical).convert()
         self.theme = Theme(str(cfg.get_path("branding.theme", "green")), scale,
-                           float(cfg.get_path("display.glow", 0.3)))
+                           float(cfg.get_path("display.glow", 0.3)),
+                           str(cfg.get_path("display.font", "courier_prime")))
         self.renderer = Renderer(cfg, self.theme)
         self.crt = CRT(logical, self.screen.get_size(), cfg)
         self.fps = int(cfg.get_path("display.fps", 30))

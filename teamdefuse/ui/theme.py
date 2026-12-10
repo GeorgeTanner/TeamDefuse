@@ -7,6 +7,15 @@ import pygame
 
 from ..config import ASSET_DIR
 
+# Selectable faces (display.font). The layout was designed around VT323's widths, so any
+# other face is scaled to the same text width and everything still fits its box.
+FONTS = {
+    "courier_prime": "CourierPrime-Regular.ttf",
+    "vt323": "VT323-Regular.ttf",
+}
+_REFERENCE = "VT323-Regular.ttf"
+_SAMPLE = "ACCESS CONTROL 0123 Anfi3ld!"
+
 PALETTES = {
     "green": dict(
         bg=(3, 10, 6), panel=(6, 20, 11), faint=(16, 52, 28), dim=(34, 120, 62),
@@ -31,11 +40,14 @@ class Theme:
     text is rendered at `scale` times that, i.e. at the screen's native resolution, with
     antialiasing, so it stays crisp on the 14" monitor."""
 
-    def __init__(self, name: str = "green", scale: float = 1.0, glow: float = 0.3) -> None:
+    def __init__(self, name: str = "green", scale: float = 1.0, glow: float = 0.3,
+                 font: str = "courier_prime") -> None:
         self.c = PALETTES.get(name, PALETTES["green"])
         self.scale = scale
         self.glow = glow                  # 0 = none; 0.3 = faint phosphor bloom
         self._fonts: dict[tuple[str, int], pygame.font.Font] = {}
+        self.font_file = FONTS.get(font, FONTS["courier_prime"])
+        self.font_ratio = self._width_ratio(self.font_file)
         self._cache: OrderedDict = OrderedDict()
 
     def __getattr__(self, item):  # theme.fg, theme.alert …
@@ -44,12 +56,30 @@ class Theme:
             return c[item]
         raise AttributeError(item)
 
+    @staticmethod
+    def _width_ratio(file: str) -> float:
+        """How much to scale `file` so it sets text as wide as the reference face."""
+        if file == _REFERENCE:
+            return 1.0
+        try:
+            if not pygame.font.get_init():
+                pygame.font.init()
+            ref = pygame.font.Font(str(ASSET_DIR / "fonts" / _REFERENCE), 100).size(_SAMPLE)[0]
+            own = pygame.font.Font(str(ASSET_DIR / "fonts" / file), 100).size(_SAMPLE)[0]
+            return ref / own
+        except (OSError, FileNotFoundError, pygame.error):
+            return 1.0
+
     def font(self, size: int, face: str = "vt") -> pygame.font.Font:
-        px = max(6, round(size * self.scale))
+        if face == "vt":
+            file, ratio = self.font_file, self.font_ratio
+        else:
+            file, ratio = "ShareTechMono-Regular.ttf", 1.0
+        px = max(6, round(size * self.scale * ratio))
         key = (face, px)
         f = self._fonts.get(key)
         if f is None:
-            path = ASSET_DIR / "fonts" / ("VT323-Regular.ttf" if face == "vt" else "ShareTechMono-Regular.ttf")
+            path = ASSET_DIR / "fonts" / file
             try:
                 f = pygame.font.Font(str(path), px)
             except (OSError, FileNotFoundError):

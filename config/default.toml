@@ -21,6 +21,7 @@ render_scale   = "native"       # "native" = draw at the monitor's resolution (c
 fps            = 30
 scanlines      = 0.18           # scanline darkness 0..1 (0 = off)
 vignette       = 0.35           # corner darkening 0..1 (0 = off)
+font           = "courier_prime"  # "courier_prime" or "vt323"
 glow           = 0.3            # phosphor bloom around text 0..1 (0 = razor sharp)
 flicker        = true
 glitch         = true           # glitch amount rises as the AI becomes unstable

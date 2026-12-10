@@ -43,7 +43,7 @@ class CodeFeed:
         r = self.rng
         base = r.randrange(0x100, 0xF00) * 0x10
         rows = r.randint(4, 7)
-        yield f"scan 0x{base:05X}..0x{base + rows * 16:05X}"
+        yield f">> scan 0x{base:05X}..0x{base + rows * 16:05X}"
         for i in range(rows):
             yield f"  0x{base + i * 16:05X}: " + " ".join(self.h(2) for _ in range(8))
         yield f"  crc32 {self.h(8)} .... ok"
@@ -52,7 +52,7 @@ class CodeFeed:
         r = self.rng
         name = r.choice(FUNCS)
         label = r.randint(10, 99)
-        yield f"{name}:"
+        yield f">> {name}:"
         yield f"  PUSH {{R4-R7, LR}}"
         for i in range(r.randint(3, 5)):
             if i == 1:
@@ -66,7 +66,7 @@ class CodeFeed:
     def p_keyloop(self):
         r = self.rng
         n = r.randint(4, 7)
-        yield f"for (i = 0; i < {n}; i++)"
+        yield f">> for (i = 0; i < {n}; i++)"
         prev = r.randrange(0x10000)
         for i in range(n):
             nxt = (prev * 0x45D9F3B + i) & 0xFFFF
@@ -77,7 +77,7 @@ class CodeFeed:
     def p_handshake(self):
         r = self.rng
         bus = r.randint(1, 4)
-        yield f"link_hs(bus={bus})"
+        yield f">> link_hs(bus={bus})"
         seq = r.randrange(0x1000, 0xF000)
         for kind in ("SYN", "ACK", "DAT", "DAT", "ACK"):
             arrow = ">>" if kind in ("SYN", "DAT") else "<<"
@@ -89,7 +89,7 @@ class CodeFeed:
         r = self.rng
         total = r.choice((8, 12, 16))
         start = r.randint(0, total // 2)
-        yield f"decrypt_blk(n={total})"
+        yield f">> decrypt_blk(n={total})"
         for b in range(start, min(total, start + r.randint(3, 6))):
             yield f"  blk {b + 1:02d}/{total} {self.h(8)} ok"
 
