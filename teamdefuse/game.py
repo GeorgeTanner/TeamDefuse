@@ -162,6 +162,7 @@ class Game:
         self.password_log: list[tuple[float, str]] = []   # every password submitted (game time, text)
         self.history_open = False           # console shows the password history instead
         self.history_sort = "time"          # "time" (chronological) | "alpha" (alphabetical)
+        self.history_page = 0               # which page of HISTORY_PER_PAGE entries is shown
         self.captcha_available = False      # password solved: key can now be inserted
         self.focus = "RADIO"                # which console has the screen when both are live
         self.captcha = CaptchaPuzzle.from_config(self.cfg)
@@ -812,18 +813,44 @@ class Game:
             self._denied(self.password, "ACCESS DENIED", "password_wrong")
 
     # ---------------------------------------------------------- password history
+    HISTORY_PER_PAGE = 20                   # two columns of ten
+
     def history_button(self, button: int) -> None:
-        """CAPTCHA button 1: show/hide previous password entries; button 2: change the sort."""
-        if self.phase not in IN_GAME or self.inputs_frozen or button not in (0, 1):
+        """CAPTCHA buttons while the CAPTCHA isn't live: 1 shows/hides previous password
+        entries, 2 changes the sort, 3 turns to the next page."""
+        if self.phase not in IN_GAME or self.inputs_frozen or button not in (0, 1, 2):
             return
         if button == 0:
             self.history_open = not self.history_open
-        else:
+            if self.history_open:
+                self._history_first_page()
+        elif button == 1:
             if self.history_open:
                 self.history_sort = "alpha" if self.history_sort == "time" else "time"
             self.history_open = True
+            self._history_first_page()
+        else:
+            if not self.history_open:
+                self.history_open = True
+                self._history_first_page()
+            else:
+                self.history_page = (self.history_page + 1) % self.history_pages()
         self.ann.sfx("blip")
-        self._emit("history", open=self.history_open, sort=self.history_sort)
+        self._emit("history", open=self.history_open, sort=self.history_sort, page=self.history_page)
+
+    def history_pages(self) -> int:
+        n = len(self.password_history())
+        return max(1, -(-n // self.HISTORY_PER_PAGE))
+
+    def _history_first_page(self) -> None:
+        # Chronological opens on the latest entries; A-Z at the start of the alphabet.
+        self.history_page = self.history_pages() - 1 if self.history_sort == "time" else 0
+
+    def history_page_rows(self) -> list[tuple[str, str]]:
+        rows = self.password_history()
+        self.history_page = min(self.history_page, self.history_pages() - 1)
+        start = self.history_page * self.HISTORY_PER_PAGE
+        return rows[start:start + self.HISTORY_PER_PAGE]
 
     def password_history(self) -> list[tuple[str, str]]:
         """Rows for the history view as (left, entry).
@@ -835,7 +862,7 @@ class Game:
                 counts[text] = counts.get(text, 0) + 1
             rows = sorted(counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
             return [(f"x{n}" if n > 1 else "", text) for text, n in rows]
-        return [(f"#{i + 1:02d}  {int(t) // 60:02d}:{int(t) % 60:02d}", text)
+        return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text)
                 for i, (t, text) in enumerate(self.password_log)]
 
     def radio_text(self, digits: str) -> None:

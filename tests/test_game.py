@@ -524,3 +524,21 @@ def test_repeated_wrong_password_is_not_counted(rig):
     g.password_text(g.password.answer)                 # the answer still works afterwards
     g.password_submit()
     assert g.password.solved
+
+
+def test_password_history_pages(rig):
+    g = rig.to_running()
+    for i in range(25):
+        g.password_text(f"w{i:02d}")
+        g.password_submit()
+        rig.tick(2)
+    rig.hw.button(0)                                   # open: chronological, latest page
+    rig.tick(0.1)
+    assert g.history_pages() == 2 and g.history_page == 1
+    assert [e for _l, e in g.history_page_rows()] == [f"w{i:02d}" for i in range(20, 25)]
+    rig.hw.button(2)                                   # button 3: next page (wraps to 1)
+    rig.tick(0.1)
+    assert g.history_page == 0 and len(g.history_page_rows()) == 20
+    rig.hw.button(1)                                   # A-Z starts on page 1
+    rig.tick(0.1)
+    assert g.history_sort == "alpha" and g.history_page == 0

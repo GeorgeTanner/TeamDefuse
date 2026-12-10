@@ -86,7 +86,7 @@ class Facilitator:
         if g.phase not in IN_GAME:
             return f"KEY {'IN' if on else 'OUT'} - NO EFFECT UNTIL A GAME IS RUNNING ([S])"
         if not on:
-            return "KEY OUT - [Z] SHOWS PASSWORD HISTORY, [X] SORTS IT"
+            return "KEY OUT - [Z] PASSWORD HISTORY, [X] SORT, [C] NEXT PAGE"
         state = g.modules["CAPTCHA"].state
         if state == ModState.ACTIVE:
             return "KEY IN - CAPTCHA LIVE: [Z][X][C][B] ANSWER"
@@ -106,12 +106,13 @@ class Facilitator:
             q = g.captcha.index
             g.on_hw_event(HwEvent("captcha_button", i))
             return f"{label}: ANSWERED QUESTION {q + 1}"
-        if i > 1:
+        if i > 2:
             why = "KEY IS OUT ([K])" if not g.captcha.key_on else "CAPTCHA NOT ACTIVE YET"
             return f"{label}: ONLY ANSWERS CAPTCHA - {why}"
         g.on_hw_event(HwEvent("captcha_button", i))
         sort = "A-Z" if g.history_sort == "alpha" else "TIME"
-        return f"{label}: PASSWORD HISTORY {'OPEN' if g.history_open else 'CLOSED'} ({sort})"
+        page = f", PAGE {g.history_page + 1}/{g.history_pages()}"
+        return f"{label}: PASSWORD HISTORY {'OPEN' if g.history_open else 'CLOSED'} ({sort}{page})"
 
     def _mute(self) -> None:
         if self.audio:

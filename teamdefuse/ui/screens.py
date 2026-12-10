@@ -486,11 +486,14 @@ class Renderer:
             if self.blink(now, 3):
                 self.t(surf, denied_text, field.center, 50, th.alert, "center")
         elif repeat:
-            self.t(surf, "ALREADY ATTEMPTED", field.center, 40, th.warn, "center")
+            msg = "ALREADY ATTEMPTED"
+            size = min(30, int(30 * (field.width - 40) / max(1.0, self.th.width(msg, 30, "timer"))))
+            self.t(surf, msg, field.center, size, th.warn, "center", face="timer")
         else:
             s = entry.buffer + ("_" if self.blink(now, 2) else " ")
             self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft", face="entry")
-        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 20, th.dim, glow=False)
+        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
+               face="timer")
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
         th = self.th
@@ -518,39 +521,42 @@ class Renderer:
                    "bottomleft", glow=False)
 
     def draw_history(self, surf, game: Game, now: float, r: pygame.Rect):
-        """Previous password entries, chronological or alphabetical (CAPTCHA buttons 1 / 2)."""
+        """Previous password entries in two columns of ten, chronological or alphabetical.
+        CAPTCHA buttons: 1 close, 2 sort, 3 next page."""
         th = self.th
         alpha = game.history_sort == "alpha"
-        self.box(surf, r, title="ACCESS LOG  //  " + ("A-Z" if alpha else "CHRONOLOGICAL"))
-        rows = game.password_history()
-        size, pitch = 26, 30
-        top, bottom = r.top + 26, r.bottom - 50
-        fit = max(1, (bottom - top) // pitch)
+        pages = game.history_pages()
+        title = "ACCESS LOG  //  " + ("A-Z" if alpha else "CHRONOLOGICAL")
+        self.box(surf, r, title=title + (f"  //  PAGE {game.history_page + 1}/{pages}" if pages > 1 else ""))
+        rows = game.history_page_rows()
+        per_col = game.HISTORY_PER_PAGE // 2
+        size = 22
+        top, bottom = r.top + 22, r.bottom - 48
+        pitch = (bottom - top) // per_col
         if not rows:
             self.t(surf, "NO ENTRIES LOGGED", (r.centerx, (top + bottom) // 2), 30, th.dim, "center")
         else:
-            more = len(rows) - fit
-            if more > 0:   # chronological: keep the latest; A-Z: keep the start of the alphabet
-                rows = rows[-fit:] if not alpha else rows[:fit - 1]
-            y = top
-            if more > 0 and not alpha:
-                self.t(surf, f"... {more} EARLIER", (r.left + 24, y), 20, th.dim, glow=False)
-                y += pitch
-                rows = rows[1:]
-            for left, entry in rows:
-                self.t(surf, left, (r.left + 24, y), size, th.dim, glow=False)
-                self.t(surf, entry, (r.left + (190 if not alpha else 90), y), size, th.hi)
-                y += pitch
-            if more > 0 and alpha:
-                self.t(surf, f"... {more + 1} MORE", (r.left + 24, y), 20, th.dim, glow=False)
+            col_w = (r.width - 48) // 2
+            label_w = max(self.th.width(left, size) for left, _e in rows) if any(l for l, _e in rows) else 0
+            for i, (left, entry) in enumerate(rows):
+                x = r.left + 24 + (i // per_col) * (col_w + 12)
+                y = top + (i % per_col) * pitch
+                if left:
+                    self.t(surf, left, (x, y), size, th.dim, glow=False)
+                self.t(surf, entry, (x + (label_w + 14 if label_w else 0), y), size, th.hi, face="entry")
+            if len(rows) > per_col:   # rule between the columns
+                cx = r.left + 24 + col_w + 2
+                self.line(surf, th.faint, (cx, top), (cx, top + per_col * pitch - 6), 1)
         # which button does what
         names = game.captcha.buttons
         x = r.left + 24
-        for i, label in enumerate(("CLOSE", "SORT")):
+        for i, label in enumerate(("CLOSE", "SORT", "PAGE")):
+            if label == "PAGE" and pages < 2:
+                break
             name = names[i] if i < len(names) else "?"
-            self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), (x, r.bottom - 36, 18, 18))
-            x = self.t(surf, label, (x + 26, r.bottom - 39), 22, th.dim, glow=False).right + 30
-        self.t(surf, f"{len(game.password_log)} ATTEMPTS", (r.right - 24, r.bottom - 39), 22, th.dim,
+            self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), (x, r.bottom - 34, 16, 16))
+            x = self.t(surf, label, (x + 24, r.bottom - 37), 20, th.dim, glow=False).right + 24
+        self.t(surf, f"{len(game.password_log)} ATTEMPTS", (r.right - 24, r.bottom - 37), 20, th.dim,
                "topright", glow=False)
 
     def draw_idle(self, surf, now: float, r: pygame.Rect):
