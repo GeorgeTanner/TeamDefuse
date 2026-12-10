@@ -14,6 +14,14 @@ FONTS = {
     "vt323": "VT323-Regular.ttf",
 }
 _REFERENCE = "VT323-Regular.ttf"
+
+# Faces for particular text, used where a draw call passes face=...: the countdown clocks
+# ("timer") and the typed password / passcode ("entry"). Each is sized to set its sample
+# as wide as Courier Prime would (capped by the last value), so it fits the same boxes.
+FACES = {
+    "timer": ("Orbitron-Bold.ttf", "44:47", 1.25),
+    "entry": ("CourierPrime-Bold.ttf", "Anfi3ld!_W", 1.25),
+}
 _SAMPLE = "ACCESS CONTROL 0123 Anfi3ld!"
 
 PALETTES = {
@@ -48,6 +56,8 @@ class Theme:
         self._fonts: dict[tuple[str, int], pygame.font.Font] = {}
         self.font_file = FONTS.get(font, FONTS["courier_prime"])
         self.font_ratio = self._width_ratio(self.font_file)
+        self.faces = {name: (file, self._face_ratio(file, sample, cap))
+                      for name, (file, sample, cap) in FACES.items()}
         self._cache: OrderedDict = OrderedDict()
 
     def __getattr__(self, item):  # theme.fg, theme.alert …
@@ -70,9 +80,18 @@ class Theme:
         except (OSError, FileNotFoundError, pygame.error):
             return 1.0
 
+    def _face_ratio(self, file: str, sample: str, cap: float) -> float:
+        """Scale for a special face, relative to the main font at the same size (at most `cap`)."""
+        try:
+            main = pygame.font.Font(str(ASSET_DIR / "fonts" / self.font_file), 100).size(sample)[0]
+            own = pygame.font.Font(str(ASSET_DIR / "fonts" / file), 100).size(sample)[0]
+            return min(cap, main / own)
+        except (OSError, FileNotFoundError, pygame.error):
+            return self.font_ratio
+
     def font(self, size: int, face: str = "vt") -> pygame.font.Font:
-        # Every piece of text uses the one configured face (`face` is kept for old callers).
-        file, ratio = self.font_file, self.font_ratio
+        # Everything uses the configured main font, except the special faces above.
+        file, ratio = self.faces.get(face, (self.font_file, self.font_ratio))
         px = max(6, round(size * self.scale * ratio))
         key = (face, px)
         f = self._fonts.get(key)

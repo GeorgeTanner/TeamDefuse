@@ -1,3 +1,4 @@
-Courier Prime (The Courier Prime Project Authors) and VT323 (Peter Hull) are licensed under the
+Courier Prime (The Courier Prime Project Authors), Orbitron (Matt McInerney) and
+VT323 (Peter Hull) are licensed under the
 SIL Open Font License 1.1 — https://openfontlicense.org
 Free to bundle with this project; do not sell the font files on their own.

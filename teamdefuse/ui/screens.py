@@ -459,7 +459,9 @@ class Renderer:
             else:
                 label = fmt_time(rem)
             if not (urgent and rem < 60 and not self.blink(now, 2)):
-                self.t(surf, label, (r.centerx, r.centery + 4), big, col, "center")
+                w = self.th.width(label, big, "timer")
+                size = big if w <= r.width - 40 else max(12, int(big * (r.width - 40) / w))
+                self.t(surf, label, (r.centerx, r.centery + 4), size, col, "center", face="timer")
             if game.penalty > 0:
                 self.t(surf, f"PENALTIES -{fmt_time(game.penalty)}", (r.right - 12, r.bottom - 6), 18, th.warn,
                        "bottomright", glow=False)
@@ -487,7 +489,7 @@ class Renderer:
             self.t(surf, "ALREADY ATTEMPTED", field.center, 40, th.warn, "center")
         else:
             s = entry.buffer + ("_" if self.blink(now, 2) else " ")
-            self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft")
+            self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft", face="entry")
         self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 20, th.dim, glow=False)
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
@@ -573,7 +575,7 @@ class Renderer:
         self.bar(surf, (130, 250, 700, 30), done / total if total else 0, th.alert, 24)
         self.t(surf, f"ABORT CODES ACCEPTED  {done}/{total or '?'}", (W // 2, 290), 24, th.fg, "midtop")
         if self.timer_visible:
-            self.t(surf, fmt_time(game.remaining), (W // 2, 330), 44, th.alert, "midtop")
+            self.t(surf, fmt_time(game.remaining), (W // 2, 330), 44, th.alert, "midtop", face="timer")
         self.draw_feed(surf, (12, 418, W - 24, 110), now, size=19)
 
     # ---------------------------------------------------------------------- finale
