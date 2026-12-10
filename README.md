@@ -59,8 +59,9 @@ python -m teamdefuse --sim --windowed --fast
    (set `branding.client`, or type it before a session in the facilitator console with
    `N`), subsystems, cartridge bays, the detonation timer and one console. No AI text on
    screen (the AI is heard); a SYSTEM TRACE panel types out endless C-style firmware
-   source, hackertyper style: slowly when calm (`display.trace_speed`), while every
-   keystroke dumps a chunk of code and bigger moments (solves, cartridges) dump whole blocks.
+   source, hackertyper style: slowly when calm (`display.trace_speed`) and faster in
+   direct proportion to how fast the players type (`display.trace_per_key`), gliding
+   smoothly between speeds; bigger moments (solves, cartridges) count as a flurry of keys.
    It is purely decorative
    * **Password history:** every password submitted is logged. CAPTCHA button 1 shows /
      hides the list on the console, button 2 switches between chronological (numbered,

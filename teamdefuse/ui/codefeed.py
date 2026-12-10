@@ -4,11 +4,11 @@ Purely decorative. It types an endless, original C-like "firmware source" (heade
 #defines, structs, functions with loops, locks, register writes and comments) one
 character at a time, so it reads like someone writing real low-level code.
 
-* Calm: types slowly and steadily (display.trace_speed characters per second).
-* Player input: every keystroke instantly dumps a chunk of code, the way hackertyper
-  does, and bigger moments (a solve, a cartridge, a strike) dump whole blocks; the typing
-  then stays fast for a few seconds and eases back down.
-Finished lines glide up instead of jumping.
+Speed is directly proportional to how fast the players are typing:
+    trace chars/second = trace_speed + trace_per_key x (player keystrokes/second)
+The keystroke rate is a smoothed (exponentially weighted) average, and the speed glides
+towards its target, so the trace never lurches; lines scroll up continuously.
+Bigger moments (a solve, a cartridge, a strike) count as a short flurry of keystrokes.
 """
 from __future__ import annotations
 
@@ -17,8 +17,12 @@ import random
 from collections import deque
 from typing import Iterator
 
-CHARS_PER_ENERGY = 90       # chars dumped per unit of activity (a keystroke ~ 0.12 -> ~11 chars)
-BURST_CPS = 260.0           # how fast a dumped chunk appears (fast, but still reads as typing)
+CHARS_PER_KEY = 12.0        # trace characters per player keystroke (the proportionality constant)
+RATE_WINDOW = 0.8           # seconds the keystroke rate is averaged over
+SPEED_EASE = 6.0            # how quickly the speed follows the rate (1/s); higher = snappier
+KEYS_PER_ENERGY = 5.0       # events are given in "energy"; a keystroke is 0.2
+AVG_LINE = 17.0             # average typing time per line, in characters (short lines count as MIN_LINE)
+MIN_LINE = 6.0              # short and blank lines take as long as this many characters (even pace)
 
 SUBSYS = ["contain", "detn", "cart", "sigdec", "ident", "pwrgrid", "fuse", "lock", "core", "link"]
 NOUNS = ["buf", "frame", "blk", "seq", "word", "slot", "cell", "key", "page", "chan"]
@@ -28,16 +32,17 @@ TYPES = ["u8", "u16", "u32", "int", "size_t"]
 
 
 class CodeFeed:
-    def __init__(self, rng: random.Random | None = None, keep: int = 60, cps: float = 4.0) -> None:
+    def __init__(self, rng: random.Random | None = None, keep: int = 60, cps: float = 4.0,
+                 per_key: float = CHARS_PER_KEY) -> None:
         self.rng = rng or random.Random()
+        self.per_key = per_key              # trace characters per player keystroke
         self.lines: deque[str] = deque(maxlen=keep)
         self.base_cps = cps                 # calm typing speed (characters per second)
-        self.energy = 0.0                   # raised by player activity, decays smoothly
-        self.speed = 1.0                    # eased speed multiplier
-        self.queue = 0.0                    # characters waiting to be dumped at BURST_CPS
+        self.key_rate = 0.0                 # smoothed player keystrokes per second
+        self.cps = cps                      # current (eased) trace speed, chars per second
         self.partial: str | None = None
         self.typed = 0.0
-        self.scroll = 0.0                   # 1 -> 0 while the newest line glides into place
+        self.scroll = 0.0                   # lines still to glide up (0 = settled)
         self.last: float | None = None
         self.program: Iterator[str] = iter(())
         self.started = False
@@ -176,38 +181,45 @@ class CodeFeed:
         return next(self.program).replace("\t", "  ")
 
     # ------------------------------------------------------------------ activity
+    def keystroke(self, n: float = 1.0) -> None:
+        """The players pressed a key (or n keys' worth of activity)."""
+        self.key_rate += n / RATE_WINDOW      # exponentially weighted rate: decays in update()
+
     def poke(self, amount: float) -> None:
-        """Player did something: dump a chunk of code now, then type fast for a while."""
-        self.queue = min(1200.0, self.queue + amount * CHARS_PER_ENERGY)
-        self.energy = min(4.0, self.energy + amount)
+        """Activity in "energy" units (a keystroke is 0.2; a solve 2.0 = ten keystrokes)."""
+        self.keystroke(amount * KEYS_PER_ENERGY)
 
     def burst(self, n: int) -> None:                    # old API: n lines worth of activity
         self.poke(0.25 * n)
+
+    @property
+    def target_cps(self) -> float:
+        return self.base_cps + self.per_key * self.key_rate
 
     # ------------------------------------------------------------------ time
     def update(self, now: float) -> None:
         dt = 0.0 if self.last is None else max(0.0, min(0.25, now - self.last))
         self.last = now
-        self.energy *= math.exp(-dt * 0.6)                               # calm down over a few s
-        target = 1.0 + 6.0 * self.energy
-        self.speed += (target - self.speed) * (1 - math.exp(-dt * 4.0))  # eased, no jumps
-        self.scroll = max(0.0, self.scroll - dt * max(1.0, self.speed * 0.5) / 0.22)
+        self.key_rate *= math.exp(-dt / RATE_WINDOW)
+        self.cps += (self.target_cps - self.cps) * (1 - math.exp(-dt * SPEED_EASE))
 
-        dump = min(self.queue, dt * BURST_CPS)
-        self.queue -= dump
-        chars = dump + dt * self.base_cps * self.speed
+        chars = dt * self.cps
         while chars > 0:
             if self.partial is None:
                 self.partial, self.typed = self.next_line(), 0.0
-            need = max(1.0, len(self.partial)) - self.typed               # a blank line is one beat
+            need = max(MIN_LINE, len(self.partial)) - self.typed          # short lines take a beat too
             if chars >= need:
                 chars -= need
                 self.lines.append(self.partial)
                 self.partial = None
-                self.scroll = 1.0
+                self.scroll = min(1.0, self.scroll + 1.0)       # never more than a line behind
             else:
                 self.typed += chars
                 chars = 0
+        # Scroll glides continuously at about the rate lines are being produced (so it keeps
+        # up without lagging), plus a gentle pull that settles the last bit.
+        lines_per_s = self.cps / AVG_LINE
+        self.scroll = max(0.0, self.scroll - dt * (lines_per_s + 4.0 * self.scroll))
 
     def visible(self, n: int) -> list[str]:
         out = list(self.lines)

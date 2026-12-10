@@ -62,7 +62,8 @@ class Renderer:
         self.timer_visible = bool(cfg.get_path("timer.visible", True)) and bool(cfg.get_path("timer.enabled", True))
         self.frame = 0
         self._buffers = ("", "")
-        self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 4.0)))
+        self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 4.0)),
+                            per_key=float(cfg.get_path("display.trace_per_key", 12.0)))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -242,7 +243,7 @@ class Renderer:
         bufs = (game.password.buffer, game.radio.buffer)
         if bufs != self._buffers:                 # a keystroke at the password / radio console
             self._buffers = bufs
-            self.feed.poke(ENERGY["key"])
+            self.feed.keystroke()
         for kind, _data in game.take_feed():
             self.feed.poke(ENERGY.get(kind, 0.0))
         self.feed.update(now)
@@ -255,7 +256,7 @@ class Renderer:
         inner = rect.inflate(-24, -22)
         pitch = size + 2
         n = max(1, inner.height // pitch)
-        lines = self.feed.visible(n + 1)          # one extra row slides out of the top
+        lines = self.feed.visible(n + 1 + math.ceil(self.feed.scroll))   # rows sliding out of the top
         prev = surf.get_clip()
         surf.set_clip(self.R(inner))
         y = inner.bottom - len(lines) * pitch + self.feed.scroll * pitch   # smooth glide up
