@@ -8,7 +8,7 @@ from typing import Callable
 
 import pygame
 
-from .game import IN_GAME, Game, Phase, SimonState
+from .game import IN_GAME, Game, ModState, Phase, SimonState
 from .hardware import HwEvent
 
 log = logging.getLogger("facilitator")
@@ -61,11 +61,11 @@ class Facilitator:
             Action("L", "FORCE LOSE", g.force_lose, ig),
             Action("R", "RESET TO STANDBY", g.reset_to_standby, lambda: g.phase != Phase.BOOT),
             Action("U", "RELEASE ALL LOCKS", g.unlock_all, lambda: g.phase not in IN_GAME),
-            Action("K", "CAPTCHA KEY IN / OUT", self._captcha_key, ig),
-            Action("Z", "CAPTCHA BTN 1 (RED)", lambda: self._captcha_button(0), ig),
-            Action("X", "CAPTCHA BTN 2 (GREEN)", lambda: self._captcha_button(1), ig),
-            Action("C", "CAPTCHA BTN 3 (BLUE)", lambda: self._captcha_button(2), ig),
-            Action("B", "CAPTCHA BTN 4 (YELLOW)", lambda: self._captcha_button(3), ig),
+            Action("K", "CAPTCHA KEY IN / OUT", self._captcha_key, lambda: True),
+            Action("Z", "CAPTCHA BTN 1 (RED)", lambda: self._captcha_button(0), lambda: True),
+            Action("X", "CAPTCHA BTN 2 (GREEN)", lambda: self._captcha_button(1), lambda: True),
+            Action("C", "CAPTCHA BTN 3 (BLUE)", lambda: self._captcha_button(2), lambda: True),
+            Action("B", "CAPTCHA BTN 4 (YELLOW)", lambda: self._captcha_button(3), lambda: True),
             Action("A", "MUTE / UNMUTE", self._mute, lambda: audio is not None),
             Action("Q", "QUIT PROGRAM", on_quit, lambda: g.phase not in IN_GAME),
         ]
@@ -75,15 +75,41 @@ class Facilitator:
     # which buttons 1 and 2 open and sort) without the physical key and buttons.
     CAPTCHA_KEYS = {"K", "Z", "X", "C", "B"}
 
-    def _captcha_key(self) -> None:
-        hw = self.game.hw
-        if hasattr(hw, "toggle_key"):      # simulator: keep its key state in step
-            hw.toggle_key()
-        else:
-            self.game.on_hw_event(HwEvent("captcha_key", int(not self.game.captcha.key_on)))
+    def _captcha_key(self) -> str:
+        g = self.game
+        on = not g.captcha.key_on
+        if hasattr(g.hw, "key_on"):        # simulator: keep its own key state in step
+            g.hw.key_on = on
+        g.on_hw_event(HwEvent("captcha_key", int(on)))   # applied now, so the message is right
+        if g.phase not in IN_GAME:
+            return f"KEY {'IN' if on else 'OUT'} - NO EFFECT UNTIL A GAME IS RUNNING ([S])"
+        if not on:
+            return "KEY OUT - [Z] SHOWS PASSWORD HISTORY, [X] SORTS IT"
+        state = g.modules["CAPTCHA"].state
+        if state == ModState.ACTIVE:
+            return "KEY IN - CAPTCHA LIVE: [Z][X][C][B] ANSWER"
+        if state == ModState.SOLVED:
+            return "KEY IN - IDENT VERIFY ALREADY SOLVED"
+        return "KEY IN - CAPTCHA STARTS ONCE ACCESS CONTROL IS SOLVED ([1])"
 
-    def _captcha_button(self, i: int) -> None:
-        self.game.on_hw_event(HwEvent("captcha_button", i))
+    def _captcha_button(self, i: int) -> str:
+        g = self.game
+        label = f"BTN {i + 1}"
+        if g.phase not in IN_GAME:
+            return f"{label}: NO EFFECT - START A GAME FIRST ([S])"
+        if g.inputs_frozen:
+            return f"{label}: NO EFFECT - INPUTS FROZEN (PAUSED / SELF-DESTRUCT)"
+        live = g.modules["CAPTCHA"].state == ModState.ACTIVE and g.captcha.key_on
+        if live:
+            q = g.captcha.index
+            g.on_hw_event(HwEvent("captcha_button", i))
+            return f"{label}: ANSWERED QUESTION {q + 1}"
+        if i > 1:
+            why = "KEY IS OUT ([K])" if not g.captcha.key_on else "CAPTCHA NOT ACTIVE YET"
+            return f"{label}: ONLY ANSWERS CAPTCHA - {why}"
+        g.on_hw_event(HwEvent("captcha_button", i))
+        sort = "A-Z" if g.history_sort == "alpha" else "TIME"
+        return f"{label}: PASSWORD HISTORY {'OPEN' if g.history_open else 'CLOSED'} ({sort})"
 
     def _mute(self) -> None:
         if self.audio:
@@ -160,8 +186,8 @@ class Facilitator:
     def _run(self, a: Action) -> None:
         log.info("facilitator: %s", a.label)
         try:
-            a.run()
-            self.message = f"OK: {a.label}"
+            res = a.run()
+            self.message = res if isinstance(res, str) else f"OK: {a.label}"
         except Exception as e:  # noqa: BLE001 – a console action must never crash the game
             log.exception("facilitator action failed")
             self.message = f"FAILED: {e}"
@@ -241,4 +267,9 @@ class Facilitator:
         key = "IN" if self.game.captcha.key_on else "OUT"
         r.t(surf, f"CONSOLE  [K] KEY {key}   [Z] RED  [X] GREEN  [C] BLUE  [B] YELLOW",
             (10, rect.top + 4), 16, th.warn, glow=False)
-        r.t(surf, "[TAB] FULL CONSOLE  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)
+        r.t(surf, "[TAB] FULL  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)
+        if self.message:
+            w = r.th.width(self.message, 16)
+            box = pygame.Rect(0, rect.top - 24, int(w) + 20, 24)
+            r.shade(surf, box, 235)
+            r.t(surf, self.message, (10, box.top + 4), 16, th.hi, glow=False)
