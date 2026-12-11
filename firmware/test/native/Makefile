@@ -2,7 +2,7 @@
 CXX ?= g++
 CXXFLAGS ?= -std=c++14 -Wall -Wextra -Werror -O1 -g
 LIB = ../../libraries/TeamDefuse/src
-MODULES = simon lightboard wires
+MODULES = simon lightboard wires numpad
 DEPS = mock.cpp Arduino.h Wire.h SPI.h WDT.h $(wildcard $(LIB)/*.h $(LIB)/*/*.h)
 
 all: $(MODULES:%=%_native)

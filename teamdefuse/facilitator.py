@@ -244,12 +244,15 @@ class Facilitator:
             prog = f"{m.progress[0]}/{m.progress[1]}" if m.progress[1] else ""
             lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
         cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (" KEY IN" if g.captcha.key_on else "")
-        lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}")
+        keypad = "" if not g.numpad_module else ("  KEYPAD OK" if g.numpad_online else "  KEYPAD NO LINK")
+        lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}{keypad}")
         if g.phase == Phase.STANDBY:   # pre-flight check before a session
             occ = g.hw.slots_occupied()
             bays = "EMPTY" if not any(occ) else "OCCUPIED " + ",".join(str(i + 1) for i, o in enumerate(occ) if o)
             dnp = "OK" if now - g.last_dnp_test < 10 else "PRESS TO TEST"
             faults = [m.name for m in g.bus_modules if not m.online or m.reported == "FAULT"]
+            if g.numpad_module and not g.numpad_online:
+                faults.append(g.numpad_module)
             lines.append(f"PRE-FLIGHT  BAYS {bays}  DNP {dnp}  " + (f"CHECK {','.join(faults)}" if faults else "BOARDS OK"))
         lines.append(f"NAME     TEAMDEFUSE // {self.get_name() or '(NOT SET)'}")
         for ln in lines:

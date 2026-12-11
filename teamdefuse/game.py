@@ -12,6 +12,7 @@ reduce the remaining time.
 from __future__ import annotations
 
 import logging
+import math
 import random
 from dataclasses import dataclass, field
 from enum import Enum
@@ -115,6 +116,10 @@ class Game:
         self.duration = float(g("timer.duration", 2700))
         self.timer_enabled = bool(g("timer.enabled", True))
         self.on_zero = str(g("timer.on_zero", "lose"))
+        # Bomb-timer beep: once a second, every half second in the last minute, four times a
+        # second in the last 10 s. Starts when beep_from seconds are left (big = whole game).
+        self.beep = bool(g("timer.beep", True))
+        self.beep_from = float(g("timer.beep_from", 99999))
         self.strike_penalty = float(g("strikes.penalty_seconds", 30))
         self.max_strikes = int(g("strikes.max", 0))
         self.tiers = [float(x) for x in g("ai.instability_tiers", [900, 1800])]
@@ -152,6 +157,10 @@ class Game:
         # The radio passcode is shown on a seven-segment display wired to this module's board.
         self.seg_module = str(cfg.get_path("radio.display_module", "LIGHTBOARD") or "")
         self.seg_check_delay = float(cfg.get_path("radio.check_delay", 0.5))
+        # The radio passcode is typed ONLY on the Pico keypad (its own board on the bus), never
+        # the keyboard; the keypad never reaches the password.
+        self.numpad_module = str(cfg.get_path("radio.numpad_module", "NUMPAD") or "")
+        self.numpad_online = False
         self.seg_sent: tuple[str, bool] | None = None
         self._new_game_state()
 
@@ -187,6 +196,7 @@ class Game:
         self.next_herring = 0.0
         self.warned: set[int] = set()
         self.overtime = False
+        self._beep_slot: tuple[float, int] | None = None
         self.result_reason = ""
         self.dnp_presses = 0
         self.last_dnp_test = -1e9
@@ -272,7 +282,7 @@ class Game:
                 self._lock_slot(i)
 
         if self.phase == Phase.BOOT:
-            all_up = all(m.online for m in self.bus_modules)
+            all_up = all(m.online for m in self.bus_modules) and (self.numpad_online or not self.numpad_module)
             age = now - self.phase_since
             if age >= self.boot_min and (all_up or age >= self.boot_timeout):
                 self._enter_standby()
@@ -304,6 +314,7 @@ class Game:
                     self.warned.add(mark)
                     self._say(f"time_{mark}", "high")
                     self._emit("time", mark=mark)
+            self._tick_beep(rem)
             if rem <= 0 and not self.overtime:
                 self.overtime = True
                 if self.on_zero == "lose":
@@ -334,6 +345,17 @@ class Game:
         if self.simon != SimonState.ACTIVE:
             self._tick_hints()
             self._tick_herrings()
+
+    def _tick_beep(self, rem: float) -> None:
+        if not self.beep or rem <= 0 or rem > self.beep_from:
+            return
+        step = 0.25 if rem <= 10 else 0.5 if rem <= 60 else 1.0
+        slot = (step, math.ceil(rem / step))      # changes as the clock passes each step
+        if slot != self._beep_slot:
+            first = self._beep_slot is None
+            self._beep_slot = slot
+            if not first:
+                self.ann.sfx("timer_beep_fast" if rem <= 10 else "timer_beep")
 
     def ann_name(self) -> str:
         return str(self.cfg.get_path("branding.ai_name", "AI"))
@@ -645,6 +667,9 @@ class Game:
 
     # ======================================================================= inputs
     def on_bus_event(self, ev: BusEvent) -> None:
+        if self.numpad_module and ev.module == self.numpad_module:
+            self._numpad_event(ev)
+            return
         m = self.modules.get(ev.module)
         if m is None:
             return
@@ -783,7 +808,7 @@ class Game:
                 self._say("captcha_correct", "low")
 
     # ---------------------------------------------------------------- code entry
-    # Password (keyboard) before the compartment opens, radio passcode (numpad) after.
+    # Password (keyboard) before the compartment opens, radio passcode (Pico keypad, never the keyboard) after.
     @property
     def inputs_frozen(self) -> bool:
         return self.paused or self.simon_running
@@ -878,7 +903,7 @@ class Game:
                 for i, (t, text) in enumerate(self.password_log)]
 
     # ------------------------------------------------- radio passcode (seven-segment)
-    # Entered on the numpad like a safe: digits fill the display, and once all of them are
+    # Entered on the Pico keypad like a safe: digits fill the display, and once all of them are
     # in it checks itself (ENTER checks early). Wrong: "Err" blinks and it clears. Nothing
     # about it is shown on the monitor; the Uno Q sends the display text to the board.
     def radio_text(self, digits: str) -> None:
@@ -913,6 +938,28 @@ class Game:
             self._module_solved("RADIO")
         elif res is False:
             self._denied(self.radio, "KEY REJECTED", "radio_wrong", flash=False)
+
+    # The Pico keypad (3x4: 0-9, DEL, ENTER) sends EVT:KEY:<0-9|DEL|ENT|CLR>. CLR is sent
+    # when DEL is held down.
+    def _numpad_event(self, ev: BusEvent) -> None:
+        if ev.kind in ("connected", "lost"):
+            self.numpad_online = ev.kind == "connected"
+            if self.phase in IN_GAME:
+                self._log(f"KEYPAD link {'restored' if self.numpad_online else 'LOST'}")
+            return
+        msg = ev.message
+        if ev.kind == "message" and msg is not None and msg.kind == "EVT" and msg.arg(0).upper() == "KEY":
+            self.numpad_key(msg.arg(1).upper())
+
+    def numpad_key(self, key: str) -> None:
+        if key.isdigit() and len(key) == 1:
+            self.radio_text(key)
+        elif key == "DEL":
+            self.radio_backspace()
+        elif key == "ENT":
+            self.radio_submit()
+        elif key == "CLR":
+            self.radio_clear()
 
     def seg_display(self) -> tuple[str, bool]:
         """(text, blinking) for the passcode display."""

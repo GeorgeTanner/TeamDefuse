@@ -7,6 +7,14 @@
 #include "../td_core/Link.h"
 #include "../td_core/SevenSeg.h"
 
+#ifndef TD_NOISE_PIN
+#if defined(ARDUINO_ARCH_RP2040)
+#define TD_NOISE_PIN A2   // Pico: no A7
+#else
+#define TD_NOISE_PIN A7   // a floating analog pin
+#endif
+#endif
+
 namespace td {
 
 // ------------------------------------------------------------------------- MCP23017
@@ -320,7 +328,7 @@ class StatusLed {
 // Seed for puzzle randomness: timing jitter + floating analog pin noise.
 inline uint32_t entropySeed() {
   uint32_t s = micros();
-  for (uint8_t i = 0; i < 8; i++) s = (s << 3) ^ (uint32_t)analogRead(A7) ^ micros();
+  for (uint8_t i = 0; i < 8; i++) s = (s << 3) ^ (uint32_t)analogRead(TD_NOISE_PIN) ^ micros();
   return s;
 }
 

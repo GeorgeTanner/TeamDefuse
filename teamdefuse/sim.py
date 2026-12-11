@@ -73,6 +73,10 @@ class SimBus(ModuleBus):
         super().__init__()
         names = [n for n, m in cfg.get_path("modules", {}).items() if m.get("enabled", True)]
         rnd = random.Random(7)
+        numpad = str(cfg.get_path("radio.numpad_module", "NUMPAD") or "")
+        if numpad:
+            names.append(numpad.upper())       # the radio keypad (Pico)
+        self.numpad = numpad.upper()
         self.mods = {n: SimModule(n, 0.0 if instant else 1.5 + rnd.random() * 4) for n in names}
         self._t0: float | None = None
 
@@ -111,6 +115,10 @@ class SimBus(ModuleBus):
             if line == "SOLVED":
                 sm.state = "SOLVED"
             self._rx(module, line)
+
+    def keypad(self, key: str) -> None:
+        """A press on the radio keypad: 0-9, DEL, ENT, or CLR (DEL held)."""
+        self.inject(self.numpad, f"EVT:KEY:{key}")
 
     def toggle_online(self, module: str) -> None:
         sm = self.mods.get(module)
@@ -189,4 +197,10 @@ SIM_KEYS: dict[str, tuple[str, object]] = {
     "6": ("Unplug/replug RADIO", lambda b, h, g: b.toggle_online("RADIO")),
     "7": ("Unplug/replug SIMON", lambda b, h, g: b.toggle_online("SIMON")),
     "8": ("Unplug/replug WIRES", lambda b, h, g: b.toggle_online("WIRES")),
+    "9": ("Unplug/replug radio KEYPAD", lambda b, h, g: b.toggle_online(b.numpad)),
 }
+
+# Without Ctrl, the keyboard's own numpad stands in for the Pico radio keypad in the
+# simulator (it never types into the password): digits, . = DEL, Enter = ENTER,
+# * = DEL held (clear).
+SIM_KEYPAD_HELP = "NUMPAD = KEYPAD (. DEL, * CLEAR)"

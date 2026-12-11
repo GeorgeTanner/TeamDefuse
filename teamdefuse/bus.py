@@ -92,6 +92,9 @@ class SerialBus(ModuleBus):
         self.hb_timeout = float(cfg.get_path("serial.heartbeat_timeout", 4.0))
         self.hb_interval = float(cfg.get_path("serial.heartbeat_interval", 1.0))
         self.known = {name for name, m in cfg.get_path("modules", {}).items() if m.get("enabled", True)}
+        numpad = str(cfg.get_path("radio.numpad_module", "NUMPAD") or "")
+        if numpad:
+            self.known.add(numpad.upper())     # the radio keypad (Pico): an input device, not a puzzle
         self.ports: dict[str, _Port] = {}
         self.by_module: dict[str, _Port] = {}
         self._lock = threading.Lock()

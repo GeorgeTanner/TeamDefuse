@@ -210,6 +210,10 @@ def synth(name: str) -> list[float]:
         return _noise(0.010, 0.22, 400, rnd, 0.9)
     if name == "key":
         return _noise(0.025, 0.5, 120, rnd, 0.6)
+    if name in ("timer_beep", "timer_beep_fast"):   # bomb countdown: short, piercing
+        n = int((0.07 if name == "timer_beep" else 0.05) * RATE)
+        f = 2700 if name == "timer_beep" else 3200
+        return [0.3 * math.sin(2 * math.pi * f * i / RATE) * _env(i, n, 40, 0.5) for i in range(n)]
     if name == "blip":
         return _tone([1200], 0.06)
     if name == "progress":

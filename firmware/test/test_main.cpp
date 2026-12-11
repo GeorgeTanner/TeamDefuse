@@ -6,6 +6,7 @@
 
 #include "td_core/Core.h"
 #include "td_core/LightboardLogic.h"
+#include "td_core/Keypad.h"
 #include "td_core/Link.h"
 #include "td_core/SevenSeg.h"
 #include "td_core/SimonLogic.h"
@@ -530,6 +531,37 @@ TEST(test_sevenseg_blink) {
   CHECK(!t.frame(1900, out) && out[1] == seg::G);
 }
 
+TEST(test_keypad_presses_debounce_and_hold_to_clear) {
+  static const char MAP[12] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', 'D', '0', 'E'};
+  KeypadLogic k(MAP, 12, 20, 800);
+  char w[2];
+  k.update(1u << 4, 0);                 // '5' down: not yet (bounce window)
+  CHECK(k.pop() == 0);
+  k.update(0, 5);                       // bounce
+  k.update(1u << 4, 10);
+  k.update(1u << 4, 31);                // steady 21 ms
+  CHECK(k.pop() == '5' && k.pop() == 0);
+  k.update(1u << 4, 500);               // held: no repeat
+  CHECK(k.pop() == 0);
+  k.update(0, 510);
+  k.update(0, 540);
+  k.update(1u << 11, 600);
+  k.update(1u << 11, 625);              // ENTER
+  CHECK(!strcmp(KeypadLogic::word(k.pop(), w), "ENT"));
+  k.update(0, 700);
+  k.update(0, 730);
+  k.update(1u << 9, 800);
+  k.update(1u << 9, 825);               // DELETE: one delete at once...
+  CHECK(!strcmp(KeypadLogic::word(k.pop(), w), "DEL") && k.pop() == 0);
+  k.update(1u << 9, 1500);
+  CHECK(k.pop() == 0);
+  k.update(1u << 9, 1626);              // ...and CLEAR once held 800 ms
+  CHECK(!strcmp(KeypadLogic::word(k.pop(), w), "CLR"));
+  k.update(1u << 9, 3000);              // only once
+  CHECK(k.pop() == 0);
+  CHECK(!strcmp(KeypadLogic::word('7', w), "7") && KeypadLogic::word('x', w) == nullptr);
+}
+
 int main() {
   RUN(test_line_parser);
   RUN(test_link_handshake_and_states);
@@ -552,6 +584,7 @@ int main() {
   RUN(test_debouncer);
   RUN(test_sevenseg_font_and_layout);
   RUN(test_sevenseg_blink);
+  RUN(test_keypad_presses_debounce_and_hold_to_clear);
   std::printf("\n%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

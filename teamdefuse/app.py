@@ -71,6 +71,11 @@ def make_io(cfg, sim: bool):
     return bus, hw
 
 
+
+# Simulator only: keyboard numpad key -> what the Pico radio keypad would send.
+SIM_KEYPAD = {getattr(pygame, f"K_KP{d}"): str(d) for d in range(10)}
+SIM_KEYPAD.update({pygame.K_KP_ENTER: "ENT", pygame.K_KP_PERIOD: "DEL", pygame.K_KP_MULTIPLY: "CLR"})
+
 class App:
     def __init__(self, args) -> None:
         overrides = {"boot": {"min_duration": 2, "module_timeout": 6}, "intro": {"duration": 4}} if args.fast else None
@@ -128,6 +133,7 @@ class App:
                 log.error("unknown key name in keys.do_not_push: %r", name)
         self.running = True
         self.show_sim_help = False
+        self._swallow_text = False
         self._next_snap = 0.0
         self._last_tick = 0.0
 
@@ -156,12 +162,16 @@ class App:
                 self.running = False
             return
         if ev.type == pygame.TEXTINPUT:
+            if self._swallow_text:             # simulator: typed on the stand-in radio keypad
+                self._swallow_text = False
+                return
             mods = pygame.key.get_mods()
             if not self.fac.open and not (mods & (pygame.KMOD_CTRL | pygame.KMOD_ALT)):
                 g.password_text(ev.text)
             return
         if ev.type != pygame.KEYDOWN:
             return
+        self._swallow_text = False
         mods = ev.mod
         ctrl, shift = mods & pygame.KMOD_CTRL, mods & pygame.KMOD_SHIFT
         if ctrl and shift and ev.key == pygame.K_m:
@@ -190,18 +200,11 @@ class App:
                 if entry:
                     entry[1](self.bus, self.hw, g)
                 return
-        # After the password, the numpad (or number row) feeds the radio passcode, shown on
-        # the seven-segment display. Digits come from KEYDOWN so NumLock on or off both work.
-        if g.radio_active():
-            name = pygame.key.name(ev.key).strip("[]")
-            if len(name) == 1 and name.isdigit():
-                g.radio_text(name)
-            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                g.radio_submit()
-            elif ev.key in (pygame.K_BACKSPACE, pygame.K_DELETE, pygame.K_KP_PERIOD):
-                g.radio_backspace()
-            elif ev.key in (pygame.K_KP_MULTIPLY, pygame.K_ESCAPE):
-                g.radio_clear()
+        # The radio passcode comes ONLY from the Pico keypad (bus messages, see Game.numpad_key);
+        # the keyboard never reaches it. In the simulator the keyboard's numpad plays that keypad.
+        if self.sim and ev.key in SIM_KEYPAD:
+            self._swallow_text = True          # its TEXTINPUT must not reach the password
+            self.bus.keypad(SIM_KEYPAD[ev.key])
             return
         if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             g.password_submit()
@@ -265,17 +268,17 @@ class App:
                 r.fill(self.logical, on_col if lit and pat & (1 << bit) else off_col, seg)
 
     def draw_sim_help(self) -> None:
-        from .sim import SIM_KEYS
+        from .sim import SIM_KEYPAD_HELP, SIM_KEYS
 
         r, th = self.renderer, self.theme
-        rect = pygame.Rect(10, 36, 330, 26 + 18 * (len(SIM_KEYS) + 3))
+        rect = pygame.Rect(10, 36, 430, 26 + 18 * (len(SIM_KEYS) + 4))
         r.shade(self.logical, rect, 230)
         r.box(self.logical, rect, th.warn, title="SIMULATOR (HOLD L-CTRL)", fill=False)
         y = rect.top + 14
         for k, (desc, _) in SIM_KEYS.items():
             r.t(self.logical, f"CTRL+{k.upper():<2} {desc}", (rect.left + 12, y), 18, th.fg, glow=False)
             y += 18
-        for line in ("CTRL+SHIFT+M  FACILITATOR CONSOLE", "CTRL+SHIFT+ENTER  START / SKIP INTRO", "F1  HIDE THIS"):
+        for line in (SIM_KEYPAD_HELP.upper(), "CTRL+SHIFT+M  FACILITATOR CONSOLE", "CTRL+SHIFT+ENTER  START / SKIP INTRO", "F1  HIDE THIS"):
             r.t(self.logical, line, (rect.left + 12, y), 18, th.warn, glow=False)
             y += 18
 

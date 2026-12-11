@@ -32,6 +32,7 @@ uint32_t micros() {
 void delayMicroseconds(unsigned) {}
 void pinMode(uint8_t, uint8_t) {}
 void digitalWrite(uint8_t, uint8_t) {}
+int digitalRead(uint8_t) { return HIGH; }   // no key held
 void analogWrite(uint8_t, int) {}
 int analogRead(uint8_t) { return rand() & 1023; }
 

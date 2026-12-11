@@ -44,6 +44,9 @@ def main() -> None:
     run(2.5)
     assert g.phase.value == "RUNNING", g.phase
     run(3); g.password_text("Anf"); run(0.5); shot("05_password_typing")
+    app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_KP9, unicode="9", mod=0))
+    app.handle_event(pygame.event.Event(pygame.TEXTINPUT, text="9"))
+    assert g.password.buffer == "Anf", "the radio keypad must not reach the password"
     g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
     for w in ("Hammer", "anfield", "Bravo7", "Anfield!"):   # a few wrong guesses for the history
         g.password_text(w); g.password_submit(); run(1.7)
@@ -58,7 +61,15 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
-    run(6); g.radio_text("47"); run(0.4); shot("08_radio_entry")   # monitor stays idle; SIM 7-SEG box shows "47---"
+    def press(k, text=""):                       # a real key through the app, as pygame sends it
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=text, mod=0))
+        if text:
+            app.handle_event(pygame.event.Event(pygame.TEXTINPUT, text=text))
+    run(6)
+    press(pygame.K_4, "4"); press(pygame.K_RETURN); run(0.2)
+    assert g.radio.buffer == "", "the keyboard must not reach the radio code"
+    press(pygame.K_KP4, "4"); press(pygame.K_KP7, "7"); run(0.4); shot("08_radio_entry")   # sim keypad: "47---"
+    assert g.radio.buffer == "47" and bus.mods["LIGHTBOARD"].seg == ("47---", False)
     hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")
     hw.button(0); run(2); hw.button(2); run(5)        # q2 wrong then right
     hw.button(2); run(5)                              # q3 solved

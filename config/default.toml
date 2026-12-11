@@ -42,6 +42,10 @@ enabled    = true
 visible    = true
 duration   = 2700               # 45 min
 on_zero    = "lose"             # "lose" | "overtime" (keep playing, AI mocks) | "nothing"
+beep       = true               # bomb countdown beep: every second, faster in the last minute
+                                # and the last 10 s. Replace with assets/sfx/timer_beep.wav and
+                                # timer_beep_fast.wav if you have better sounds.
+beep_from  = 99999              # start beeping when this many seconds are left (e.g. 300 = last 5 min)
 
 [intro]
 duration = 16                   # seconds of briefing before the clock starts (facilitator can skip)
@@ -78,15 +82,17 @@ ignore_repeats  = true            # re-entering a wrong phrase already tried is 
 # Decoded from the Morse transmissions; punched in on the numpad once the password is
 # solved. The code is sent to the Radio board (CMD:CODE:<digits>) at every ARM so the
 # Teensy broadcasts the matching signal.
-# Typed like a safe on the numpad and shown on the seven-segment display (TM1637) wired
-# to the Lightboard Nano, not on the monitor: digits fill the display, it checks itself
-# once max_length digits are in (ENTER checks early, BACKSPACE / numpad . deletes one,
-# numpad * clears). Wrong: "Err" blinks for attempt_lockout seconds. Right: "OPEn".
+# Typed like a safe on the radio keypad (a Pico on the bus; the keyboard can't enter it)
+# and shown on the seven-segment display (TM1637) wired to the Lightboard Nano, not on the
+# monitor: digits fill the display, it checks itself once max_length digits are in (ENTER
+# checks early, DEL deletes one, DEL held clears). Wrong: "Err" blinks for
+# attempt_lockout seconds. Right: "OPEn".
 code            = "35711"
 max_length      = 5               # digits on the display ("-----" when empty)
 attempt_lockout = 1.5             # seconds "Err" blinks after a wrong code
 check_delay     = 0.5             # pause after the last digit before it checks
 display_module  = "LIGHTBOARD"    # board the seven-segment display is wired to
+numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpad)
 
 [captcha]
 # Becomes active when the CAPTCHA key is inserted (after the password is solved).

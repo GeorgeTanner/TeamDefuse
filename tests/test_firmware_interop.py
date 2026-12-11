@@ -76,6 +76,7 @@ def rig(tmp_path_factory):
         "simon": Board("simon", tmp, {0x20: 0xFFFF, 0x21: 0xFFFF}),                   # buttons released
         "lightboard": Board("lightboard", tmp, {0x20: 0xFFFF, 0x21: 0xFFFF, 0x22: 0xFFFF}),
         "wires": Board("wires", tmp, {0x20: 0x0000, 0x21: 0x0000, 0x22: 0x0000}),    # all intact
+        "numpad": Board("numpad", tmp, {}),                                           # radio keypad (Pico)
     }
     cfg = load_config(overrides={
         "serial": {"port_globs": [str(tmp / "ttyTD_*")], "scan_interval": 0.2, "heartbeat_timeout": 3.0},
@@ -111,6 +112,7 @@ def test_boot_handshake_finds_every_board(rig):
     assert run(until=lambda: game.phase == Phase.STANDBY, timeout=10)
     for name in ("SIMON", "LIGHTBOARD", "WIRES"):
         assert game.modules[name].online, name
+    assert game.numpad_online                     # the radio keypad links up too
     assert run(until=lambda: all(game.modules[n].reported == "ARMED" for n in ("SIMON", "LIGHTBOARD", "WIRES")))
 
 

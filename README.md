@@ -26,10 +26,12 @@ python -m teamdefuse --sim --windowed --fast
 * **F1** lists the simulator keys. Hold **Left Ctrl** and press a letter to act as a player:
   `L` solves the Lightboard, `K` inserts/removes the CAPTCHA key, `1`–`4` press the CAPTCHA
   buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
-  finale, `5`–`8` unplug or replug a board.
-* Type the password on the keyboard (default `Anfi3ld!`, case-sensitive, any characters) and press Enter. After that, type
-  the radio passcode on the numpad or number row (default `35711`). It shows on the 7-segment
-  display (in the simulator, the "SIM 7-SEG" box on screen), not on the monitor. See Radio below.
+  finale, `5`–`9` unplug or replug a board (`9` = radio keypad).
+* Type the password on the keyboard (default `Anfi3ld!`, case-sensitive, any characters) and press Enter. The radio passcode
+  (default `35711`) can't be typed on the keyboard: in the game it comes only from the Pico
+  keypad. In the simulator, the keyboard's **numpad** stands in for that keypad (digits, Enter,
+  `.` = DEL, `*` = DEL held, i.e. clear), and it never types into the password. The code shows
+  in the "SIM 7-SEG" box on screen, not on the monitor. See Radio below.
 * The facilitator console shows the current answers.
 * **Ctrl+Shift+M** opens the facilitator console. **Ctrl+Shift+Enter** starts the game or
   skips the intro.
@@ -75,13 +77,16 @@ python -m teamdefuse --sim --windowed --fast
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
-     the passcode (`radio.code`, up to 5 digits) into the numpad, like a safe. The monitor shows
+     the passcode (`radio.code`, up to 5 digits) into the 3×4 radio keypad, like a safe. The
+     keypad is a Raspberry Pi Pico on the bus (`firmware/numpad`, ID `NUMPAD`). It is the only
+     way to enter the code: the keyboard has no effect on it, and the keypad has no effect on
+     the password. The monitor shows
      nothing: the code appears on the TM1637 7-segment display on the Lightboard Nano
      (`radio.display_module`), which the Q drives with `CMD:SEG:<text>` / `CMD:SEGBLINK:<text>`.
      * Empty shows `-----`; digits fill in from the left.
      * After the 5th digit the code is checked automatically (`radio.check_delay`, 0.5 s).
        Enter checks a shorter code early.
-     * Backspace, Delete or numpad `.` deletes a digit; numpad `*` or Esc clears.
+     * DEL deletes a digit; holding DEL (0.8 s) clears the whole code.
      * Wrong: `Err` blinks for `radio.attempt_lockout` seconds, then it clears. Right: `OPEn`.
      The code is sent to the Teensy at every ARM (`CMD:CODE:<digits>`).
    * **CAPTCHA** starts when its key is inserted. The questions and coloured answers are on
@@ -116,7 +121,9 @@ python -m teamdefuse --sim --windowed --fast
 * **Instability:** rises at `ai.instability_tiers`. Glitches get heavier, tier-1/2 voice
   variants take over, and red herrings start.
 * **Timer:** `timer.on_zero` can be `lose`, `overtime` or `nothing`, and `timer.visible = false`
-  hides the countdown. Both are left open until playtesting.
+  hides the countdown. The bomb countdown beep (`timer.beep`) sounds every second, twice a
+  second in the last minute and four times a second (higher) in the last 10 s;
+  `timer.beep_from = 300` would start it only in the last 5 minutes. Both are left open until playtesting.
 
 **Reliability:**
 * A crash is caught per frame and logged. systemd restarts the process if it exits.

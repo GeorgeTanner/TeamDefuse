@@ -8,11 +8,12 @@ Uno Q link protocol, drivers, and the puzzle logic.
 | `simon/` | `SIMON` | 24 lamp buttons in 4 groups of 6; 2× MCP23017 (inputs), 3× TPIC6B595 (12 V lamps) |
 | `lightboard/` | `LIGHTBOARD` | 56 lamps in 8×7; 42 toggles; 3× MCP23017, 7× TPIC6B595; ejector solenoid |
 | `wires/` | `WIRES` | up to 48 wires on 3× MCP23017; optional cover lock |
+| `numpad/` | `NUMPAD` | **Raspberry Pi Pico**: 3×4 matrix keypad for the radio passcode |
 | `teamdefuse_q_io/` | – | runs on the Uno Q's own STM32, not a Nano (see the main README) |
 
 The Radio module (Teensy 4.1) isn't written yet. It will use the same library, since the
 `td_core` part is plain C++. The passcode itself is checked on the Uno Q (typed on the
-numpad, shown on the Lightboard's 7-segment display); the Teensy only needs to broadcast the Morse for the code it receives in
+radio keypad, shown on the Lightboard's 7-segment display); the Teensy only needs to broadcast the Morse for the code it receives in
 `CMD:CODE:<digits>`, and report `PROG` when a signal is locked.
 
 ## Layout
@@ -22,7 +23,7 @@ libraries/TeamDefuse/src/
   td_core/        plain C++, no Arduino headers; unit-tested on a laptop
     Link.h        protocol: ID handshake, HB, ARM/ENABLE/DISABLE/DIFF/CMD, STATE, PROG...
     Core.h        event queue, 64-bit debouncer, RNG
-    SimonLogic.h  LightboardLogic.h  WiresLogic.h
+    SimonLogic.h  LightboardLogic.h  WiresLogic.h  Keypad.h  SevenSeg.h
   hw/Hardware.h   MCP23017, TPIC6B595 chain, serial adapter, solenoid pulse, status LED
 <module>/config.h pins, wiring tables, puzzles/rules  <- the only file you normally edit
 <module>/<module>.ino   glue: inputs -> logic -> lamps, events -> Uno Q
@@ -36,6 +37,12 @@ test/             laptop tests (logic) and test/native (sketches built against a
    finds `libraries/TeamDefuse` automatically.
 2. Install the Arduino UNO R4 Boards core (`arduino:renesas_uno`). It covers the Nano R4.
 3. Open `simon/simon.ino`, choose the Nano R4, and upload.
+
+**Radio keypad (Pico):** in Board Manager, add the URL
+`https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`
+(File › Preferences › Additional boards manager URLs), install *Raspberry Pi Pico/RP2040*,
+then open `numpad/numpad.ino`, choose *Raspberry Pi Pico* and upload (hold BOOTSEL while
+plugging in the first time).
 
 **arduino-cli:**
 ```bash
@@ -137,6 +144,19 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   * `SEG_DIGIT_MAP`: many 6-digit TM1637 boards are wired 2,1,0,5,4,3. If `CMD:SEGTEST`
     doesn't light the digits left to right, change this. For a 4-digit module, set
     `SEG_DIGITS 4` and map `{0,1,2,3}`. A 4-digit display can't show 5 digits, so use 6.
+
+### Radio keypad (`NUMPAD`, Raspberry Pi Pico)
+
+* **The only input for the radio passcode.** It sends `EVT:KEY:<0-9|DEL|ENT|CLR>` on every
+  press; the Uno Q decides what to do with it (it's ignored until the radio is live). It is
+  not a puzzle: it shows as RADIO KEYPAD in the boot screen and pre-flight check, and the
+  facilitator console shows KEYPAD OK / NO LINK.
+* **Wiring:** rows R1–R4 on GP2–GP5, columns C1–C3 on GP6–GP8 (a common membrane keypad's
+  7 pins, left to right, are R1 R2 R3 R4 C1 C2 C3). No resistors needed: columns use the
+  internal pull-ups. Change `ROW_PINS` / `COL_PINS` in `config.h`.
+* **Keys:** `KEYMAP` in `config.h`. The bottom row `* 0 #` is DEL, 0, ENTER. Holding DEL
+  for `HOLD_CLEAR_MS` (800 ms) also sends CLR. `CMD:DEBUG:1` logs `LOG:KEY:<row>:<col>` for
+  each press, so you can check the wiring in Serial Monitor.
 
 ### Cut-the-wire (`WIRES`)
 

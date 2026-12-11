@@ -307,6 +307,16 @@ class Renderer:
                 else:
                     self.t(surf, f"[  {spin}  ]", (620, y), 22, th.warn)
                 y += 26
+            if game.numpad_module:
+                label = "RADIO KEYPAD"
+                self.t(surf, f"  {label} {'.' * (30 - len(label))}", (40, y), 22, th.dim)
+                if game.numpad_online:
+                    self.t(surf, "[ LINKED ]", (620, y), 22, th.hi)
+                elif age > game.boot_timeout - 2:
+                    self.t(surf, "[ NO CARRIER ]", (620, y), 22, th.alert)
+                else:
+                    self.t(surf, f"[  {spin}  ]", (620, y), 22, th.warn)
+                y += 26
         if self.blink(now, 2):
             self.t(surf, "_", (40, y + 4), 22, th.fg)
 
@@ -324,17 +334,22 @@ class Renderer:
             self.t(surf, "AWAITING AUTHORISATION", (W // 2, 318), 28, th.warn, "midtop")
 
         # Pre-flight check for the facilitator
-        r = pygame.Rect(150, 380, 660, 104)
+        checks = []
+        for m in game.bus_modules:
+            ok = m.online and m.reported != "FAULT"
+            checks.append((m.label, ok, "NO CARRIER" if not m.online else ("CHECK BOARD" if m.reported == "FAULT" else "LINKED")))
+        if game.numpad_module:          # the radio keypad (Pico): an input device, not a puzzle
+            checks.append(("RADIO KEYPAD", game.numpad_online, "LINKED" if game.numpad_online else "NO CARRIER"))
+        rows = (len(checks) + 1) // 2
+        r = pygame.Rect(150, 380, 660, rows * 24 + 56)
         self.box(surf, r, title="PRE-FLIGHT CHECK")
         x, y = r.left + 20, r.top + 18
-        for i, m in enumerate(game.bus_modules):
+        for i, (label, ok, status) in enumerate(checks):
             cx = x + (i % 2) * 320
             cy = y + (i // 2) * 24
-            ok = m.online and m.reported != "FAULT"
-            status = "NO CARRIER" if not m.online else ("CHECK BOARD" if m.reported == "FAULT" else "LINKED")
-            self.t(surf, f"{m.label:<16}", (cx, cy), 20, th.fg, glow=False)
+            self.t(surf, f"{label:<16}", (cx, cy), 20, th.fg, glow=False)
             self.t(surf, status, (cx + 190, cy), 20, th.hi if ok else th.alert, glow=False)
-        y += ((len(game.bus_modules) + 1) // 2) * 24 + 4
+        y += rows * 24 + 4
         occ = game.hw.slots_occupied()
         slots_ok = not any(occ)
         self.t(surf, "CARTRIDGE BAYS", (x, y), 20, th.fg, glow=False)

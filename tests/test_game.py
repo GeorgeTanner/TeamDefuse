@@ -602,3 +602,70 @@ def test_enter_checks_a_short_radio_code(rig):
     g.radio_text("12")
     g.radio_submit()
     assert g.radio.attempts == 1 and "radio_wrong" in rig.ann.said
+
+
+def test_radio_code_comes_only_from_the_pico_keypad(rig):
+    g = rig.to_running()
+    rig.tick(0.1)
+    assert g.numpad_online                                   # the keypad is its own board
+    lb = rig.bus.mods["LIGHTBOARD"]
+    rig.bus.keypad("4")                                      # before the password: ignored
+    rig.tick(0.1)
+    assert g.password.buffer == "" and g.radio.buffer == ""
+    rig.solve_password()
+    for k in ("3", "5", "7", "DEL"):
+        rig.bus.keypad(k)
+    rig.tick(0.1)
+    assert lb.seg == ("35---", False)
+    rig.bus.keypad("CLR")                                    # DEL held
+    rig.tick(0.1)
+    assert lb.seg == ("-----", False)
+    rig.bus.keypad("1")
+    rig.bus.keypad("ENT")                                    # checks a short code early
+    rig.tick(0.1)
+    assert g.radio.attempts == 1 and lb.seg == ("Err", True)
+    rig.tick(1.6)
+    for k in g.radio.answer:
+        rig.bus.keypad(k)
+    rig.tick(0.7)
+    assert g.modules["RADIO"].state == ModState.SOLVED
+
+
+def test_keypad_link_shown_in_preflight(rig):
+    g = rig.game
+    rig.tick(0.1)
+    assert g.numpad_online
+    rig.bus.toggle_online("NUMPAD")
+    rig.tick(0.1)
+    assert not g.numpad_online
+
+
+def test_bomb_countdown_beep_speeds_up(rig):
+    g = rig.to_running()
+    beeps = lambda: sum(1 for s in rig.ann.sfx_played if s.startswith("timer_beep"))  # noqa: E731
+    n0 = beeps()
+    rig.tick(10.0, step=0.05)
+    assert 9 <= beeps() - n0 <= 11                       # once a second
+    g.t = g.duration - 30                                 # last minute: twice a second
+    rig.tick(0.05, step=0.05)
+    n1 = beeps()
+    rig.tick(5.0, step=0.05)
+    assert 9 <= beeps() - n1 <= 11
+    g.t = g.duration - 8                                  # last 10 s: four a second, higher
+    rig.tick(0.05, step=0.05)
+    n2 = beeps()
+    rig.tick(2.0, step=0.05)
+    assert 7 <= beeps() - n2 <= 9 and rig.ann.sfx_played[-1] == "timer_beep_fast"
+
+
+def test_countdown_beep_can_start_late_or_be_off():
+    r = Rig(timer={"beep_from": 300})
+    r.to_running()
+    r.ann.sfx_played.clear()
+    r.tick(5.0)
+    assert not any(s.startswith("timer_beep") for s in r.ann.sfx_played)
+    r = Rig(timer={"beep": False})
+    g = r.to_running()
+    g.t = g.duration - 5
+    r.tick(3.0)
+    assert not any(s.startswith("timer_beep") for s in r.ann.sfx_played)
