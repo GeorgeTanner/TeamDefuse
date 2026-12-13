@@ -252,9 +252,70 @@ def synth(name: str) -> list[float]:
                for i in range(n)]
         nz = _noise(4, 0.05, 0, rnd, 0.03)
         return [a + b for a, b in zip(hum, nz)]
+    if name == "suspense":
+        return _suspense()
     if name.startswith("evt_cut"):
         return _noise(0.05, 0.6, 60, rnd, 0.8)
     return _tone([1000], 0.04)          # generic event blip
+
+
+def _suspense() -> list[float]:
+    """8 s seamless loop for the final countdown: a pulsing low ostinato, heartbeat, a dark
+    swelling pad and a trembling high string. Every pitch is a multiple of 1/8 Hz, so each
+    voice repeats exactly over the loop; the filters run twice so they wrap seamlessly."""
+    n = RATE * 8
+    eighth = n // 32
+    tau = 2 * math.pi / RATE
+    # bass, one note per eighth (4 bars of 8): Hz, 0 = rest
+    D, Eb, F, Cs = 73.375, 77.75, 87.375, 69.25
+    bars = [[D] * 8, [D, D, D, D, Eb, Eb, D, D], [D] * 8, [D, D, F, F, Eb, Eb, Cs, Cs]]
+    notes = [f for bar in bars for f in bar]
+    dry = [0.0] * n
+    for k, f in enumerate(notes):
+        start = k * eighth
+        acc = 0.55 if k % 2 == 0 else 0.4
+        for i in range(eighth):
+            x = (f * i / RATE) % 1.0
+            dry[start + i] = acc * (2 * x - 1) * math.exp(-9 * i / RATE)
+    # one-pole low-pass, run twice so the end flows into the start
+    bass, y = [0.0] * n, 0.0
+    for _ in range(2):
+        for i in range(n):
+            y += 0.06 * (dry[i] - y)
+            bass[i] = y
+    # pad: detuned saws D3/A3, then Bb3 (minor 6th) in the second half; slow swell
+    pad_dry = [0.0] * n
+    for i in range(n):
+        t = i / RATE
+        third = 233.125 if i >= n // 2 else 220.0
+        v = 0.0
+        for f in (146.75, 147.0, third - 0.125, third + 0.125):
+            v += ((f * t) % 1.0) * 2 - 1
+        swell = 0.55 + 0.45 * math.sin(math.pi * t / 4 - math.pi / 2)    # 2 swells per loop
+        pad_dry[i] = 0.07 * v * swell
+    pad, y = [0.0] * n, 0.0
+    for _ in range(2):
+        for i in range(n):
+            y += 0.03 * (pad_dry[i] - y)
+            pad[i] = y
+    out = [0.0] * n
+    beat = n // 16
+    for i in range(n):
+        t = i / RATE
+        j = i % beat                                     # heartbeat thump on every beat
+        thump = 0.55 * math.sin(tau * 52 * j) * math.exp(-22 * j / RATE)
+        j2 = (i - beat // 4) % beat                      # ...and its softer echo: lub-dub
+        thump += 0.3 * math.sin(tau * 48 * j2) * math.exp(-26 * j2 / RATE)
+        string = 0.035 * math.sin(tau * 587.375 * t) * (0.6 + 0.4 * math.sin(tau * 7 * t))
+        out[i] = bass[i] + pad[i] + thump + string
+    rnd = random.Random(11)                              # ticking 16th-note hats
+    sixteenth = n // 64
+    for k in range(64):
+        vol = 0.12 if k % 4 == 2 else 0.05
+        for i in range(int(0.02 * RATE)):
+            out[k * sixteenth + i] += vol * rnd.uniform(-1, 1) * math.exp(-250 * i / RATE)
+    peak = max(abs(v) for v in out) or 1.0
+    return [0.8 * v / peak for v in out]
 
 
 class Audio:
@@ -271,7 +332,7 @@ class Audio:
                 pygame.mixer.pre_init(RATE, -16, 2, 512)
                 pygame.mixer.init()
                 pygame.mixer.set_num_channels(12)
-                pygame.mixer.set_reserved(2)          # 0 = voice, 1 = ambience
+                pygame.mixer.set_reserved(3)          # 0 = voice, 1 = ambience, 2 = music
                 self.mixer_ok = True
             except Exception as e:  # noqa: BLE001
                 log.error("audio unavailable, running silent: %s", e)
@@ -280,6 +341,10 @@ class Audio:
         self.amb_volume = float(cfg.get_path("audio.ambience_volume", 0.25))
         self._sfx: dict[str, object] = {}
         self._amb = None
+        self.music_enabled = bool(cfg.get_path("audio.music", True))
+        self.music_volume = float(cfg.get_path("audio.music_volume", 0.5))
+        self._music_name: str | None = None
+        self._music_ch = None
         self.now = 0.0
         self.muted = False
 
@@ -289,6 +354,8 @@ class Audio:
         import pygame
 
         path = ASSET_DIR / "sfx" / f"{name}.wav"
+        if not path.exists() and (ASSET_DIR / "sfx" / f"{name}.ogg").exists():
+            path = ASSET_DIR / "sfx" / f"{name}.ogg"
         snd = None
         try:
             if path.exists():
@@ -307,6 +374,8 @@ class Audio:
         return snd
 
     def start_ambience(self) -> None:
+        if self.mixer_ok and self.music_enabled:
+            self._load_sfx("suspense")       # made now (boot screen), not mid-game
         if not (self.mixer_ok and self.cfg.get_path("audio.ambience", True)):
             return
         import pygame
@@ -329,6 +398,24 @@ class Audio:
             snd.set_volume(self.sfx_volume)
             snd.play()
 
+    def music(self, name: str | None) -> None:
+        """Loop background music (fades in), or fade it out with None."""
+        if name == self._music_name:
+            return
+        self._music_name = name
+        if not self.mixer_ok:
+            return
+        import pygame
+
+        ch = self._music_ch = self._music_ch or pygame.mixer.Channel(2)
+        if name is None or not self.music_enabled:
+            ch.fadeout(2500)
+            return
+        snd = self._load_sfx(name)
+        if snd is not None:
+            ch.play(snd, loops=-1, fade_ms=5000)
+            ch.set_volume(0.0 if self.muted else self.music_volume)
+
     def stop_voice(self) -> None:
         self.voice.clear()
 
@@ -338,7 +425,11 @@ class Audio:
         self.voice.update(now)
         if self._amb is not None:
             target = 0.0 if self.muted else self.amb_volume * (0.4 if self.voice.speaking else 1.0)
+            if self._music_name:
+                target *= 0.3                    # the music takes over from the hum
             self._amb.set_volume(target)
+        if self._music_ch is not None and self._music_name:
+            self._music_ch.set_volume(0.0 if self.muted else self.music_volume * (0.6 if self.voice.speaking else 1.0))
 
     def set_muted(self, muted: bool) -> None:
         self.muted = muted

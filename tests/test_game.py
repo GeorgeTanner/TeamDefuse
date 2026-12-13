@@ -26,6 +26,9 @@ class FakeAnnouncer:
     def stop_voice(self):
         pass
 
+    def music(self, name):
+        self.music_now = name
+
 
 class Rig:
     def __init__(self, **over):
@@ -643,6 +646,10 @@ def test_keypad_link_shown_in_preflight(rig):
 def test_bomb_countdown_beep_speeds_up(rig):
     g = rig.to_running()
     beeps = lambda: sum(1 for s in rig.ann.sfx_played if s.startswith("timer_beep"))  # noqa: E731
+    rig.tick(10.0, step=0.05)
+    assert beeps() == 0                                   # quiet until the last 10 minutes
+    g.t = g.duration - 500
+    rig.tick(0.05, step=0.05)
     n0 = beeps()
     rig.tick(10.0, step=0.05)
     assert 9 <= beeps() - n0 <= 11                       # once a second
@@ -660,7 +667,8 @@ def test_bomb_countdown_beep_speeds_up(rig):
 
 def test_countdown_beep_can_start_late_or_be_off():
     r = Rig(timer={"beep_from": 300})
-    r.to_running()
+    g = r.to_running()
+    g.t = g.duration - 400
     r.ann.sfx_played.clear()
     r.tick(5.0)
     assert not any(s.startswith("timer_beep") for s in r.ann.sfx_played)
@@ -669,3 +677,21 @@ def test_countdown_beep_can_start_late_or_be_off():
     g.t = g.duration - 5
     r.tick(3.0)
     assert not any(s.startswith("timer_beep") for s in r.ann.sfx_played)
+
+
+def test_suspense_music_in_the_last_ten_minutes(rig):
+    g = rig.to_running()
+    rig.tick(1.0)
+    assert getattr(rig.ann, "music_now", None) is None
+    g.t = g.duration - 599
+    rig.tick(0.1)
+    assert rig.ann.music_now == "suspense"
+    g.paused = True
+    rig.tick(0.1)
+    assert rig.ann.music_now is None                       # paused: music fades out
+    g.paused = False
+    rig.tick(0.1)
+    assert rig.ann.music_now == "suspense"
+    g._win()
+    rig.tick(0.1)
+    assert rig.ann.music_now is None                       # game over: fades out

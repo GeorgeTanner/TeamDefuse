@@ -119,7 +119,9 @@ class Game:
         # Bomb-timer beep: once a second, every half second in the last minute, four times a
         # second in the last 10 s. Starts when beep_from seconds are left (big = whole game).
         self.beep = bool(g("timer.beep", True))
-        self.beep_from = float(g("timer.beep_from", 99999))
+        self.beep_from = float(g("timer.beep_from", 600))
+        self.music_from = float(g("timer.music_from", 600))   # suspense music, last 10 min
+        self._music: str | None = None
         self.strike_penalty = float(g("strikes.penalty_seconds", 30))
         self.max_strikes = int(g("strikes.max", 0))
         self.tiers = [float(x) for x in g("ai.instability_tiers", [900, 1800])]
@@ -297,6 +299,7 @@ class Game:
             self.radio_check_at = None
             self.radio_submit()
         self._sync_seg()
+        self._sync_music()
 
     def _tick_game(self) -> None:
         # Instability rises with time
@@ -345,6 +348,17 @@ class Game:
         if self.simon != SimonState.ACTIVE:
             self._tick_hints()
             self._tick_herrings()
+
+    def _sync_music(self) -> None:
+        want = None
+        if self.phase in IN_GAME and not self.paused and self.timer_enabled \
+                and 0 < self.remaining <= self.music_from:
+            want = "suspense"
+        if want != self._music:
+            self._music = want
+            music = getattr(self.ann, "music", None)
+            if music:
+                music(want)
 
     def _tick_beep(self, rem: float) -> None:
         if not self.beep or rem <= 0 or rem > self.beep_from:

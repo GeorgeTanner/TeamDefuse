@@ -36,6 +36,8 @@ voice_volume  = 1.0
 sfx_volume    = 0.7
 ambience      = true
 ambience_volume = 0.25
+music         = true            # suspense music for the final countdown (timer.music_from)
+music_volume  = 0.5
 
 [timer]
 enabled    = true
@@ -45,7 +47,9 @@ on_zero    = "lose"             # "lose" | "overtime" (keep playing, AI mocks) |
 beep       = true               # bomb countdown beep: every second, faster in the last minute
                                 # and the last 10 s. Replace with assets/sfx/timer_beep.wav and
                                 # timer_beep_fast.wav if you have better sounds.
-beep_from  = 99999              # start beeping when this many seconds are left (e.g. 300 = last 5 min)
+beep_from  = 600                # start beeping when this many seconds are left (600 = last 10 min)
+music_from = 600                # suspense music fades in when this many seconds are left. Built-in
+                                # placeholder loop; drop assets/sfx/suspense.ogg (or .wav) to replace it
 
 [intro]
 duration = 16                   # seconds of briefing before the clock starts (facilitator can skip)

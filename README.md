@@ -121,9 +121,11 @@ python -m teamdefuse --sim --windowed --fast
 * **Instability:** rises at `ai.instability_tiers`. Glitches get heavier, tier-1/2 voice
   variants take over, and red herrings start.
 * **Timer:** `timer.on_zero` can be `lose`, `overtime` or `nothing`, and `timer.visible = false`
-  hides the countdown. The bomb countdown beep (`timer.beep`) sounds every second, twice a
-  second in the last minute and four times a second (higher) in the last 10 s;
-  `timer.beep_from = 300` would start it only in the last 5 minutes. Both are left open until playtesting.
+  hides the countdown. In the last 10 minutes the bomb countdown beep starts (`timer.beep`,
+  `timer.beep_from = 600`): every second, twice a second in the last minute and four times a
+  second (higher) in the last 10 s. Suspense music fades in at the same point
+  (`timer.music_from`, `audio.music_volume`) and fades out on pause, win or lose. The music
+  is a generated placeholder loop: put a real track at `assets/sfx/suspense.ogg` to replace it. Both are left open until playtesting.
 
 **Reliability:**
 * A crash is caught per frame and logged. systemd restarts the process if it exits.
