@@ -544,6 +544,7 @@ class Game:
                    attempt="" if forced or typed is None else typed.last_attempt)
 
         if name == "PASSWORD":
+            self.history_open = False        # the history belongs to the password: gone now
             self.hw.set_compartment_locked(False)
             self._say("password_granted", "high")
             self._activate("RADIO")          # passcode entry on the numpad starts now
@@ -785,12 +786,9 @@ class Game:
             elif m.state == ModState.ACTIVE:
                 self.captcha_confirm()
         elif ev.kind == "captcha_button":
-            # While the CAPTCHA is on, the buttons select an answer; before it starts (and once
-            # it's solved) button 1 shows/hides the password history, 2 sorts, 3 turns the page.
+            # The buttons belong to the CAPTCHA only: they do nothing until it has started.
             if self.modules["CAPTCHA"].state == ModState.ACTIVE:
                 self.captcha_select(ev.a)
-            else:
-                self.history_button(ev.a)
 
     def _activate_captcha(self) -> None:
         self._activate("CAPTCHA")
@@ -897,26 +895,30 @@ class Game:
     # ---------------------------------------------------------- password history
     HISTORY_PER_PAGE = 20                   # two columns of ten
 
-    def history_button(self, button: int) -> None:
-        """CAPTCHA buttons while the CAPTCHA isn't live: 1 shows/hides previous password
-        entries, 2 changes the sort, 3 turns to the next page."""
-        if self.phase not in IN_GAME or self.inputs_frozen or button not in (0, 1, 2):
+    def history_key(self, action: str) -> None:
+        """Password history, from the password keyboard and only while the password is
+        active: "toggle" shows/hides it, "sort" switches chronological / A-Z, "next" and
+        "prev" turn the page. (The CAPTCHA key and buttons never touch it.)"""
+        if not self.password_active():
             return
-        if button == 0:
+        if action == "toggle":
             self.history_open = not self.history_open
             if self.history_open:
                 self._history_first_page()
-        elif button == 1:
+        elif action == "sort":
             if self.history_open:
                 self.history_sort = "alpha" if self.history_sort == "time" else "time"
             self.history_open = True
             self._history_first_page()
-        else:
+        elif action in ("next", "prev"):
             if not self.history_open:
                 self.history_open = True
                 self._history_first_page()
             else:
-                self.history_page = (self.history_page + 1) % self.history_pages()
+                step = 1 if action == "next" else -1
+                self.history_page = (self.history_page + step) % self.history_pages()
+        else:
+            return
         self.ann.sfx("blip")
         self._emit("history", open=self.history_open, sort=self.history_sort, page=self.history_page)
 

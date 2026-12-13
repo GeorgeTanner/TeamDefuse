@@ -72,6 +72,10 @@ def make_io(cfg, sim: bool):
 
 
 
+# Password keyboard: the password history (only while the password is active).
+HISTORY_KEYS = {pygame.K_TAB: "toggle", pygame.K_UP: "sort", pygame.K_DOWN: "sort",
+                pygame.K_RIGHT: "next", pygame.K_LEFT: "prev"}
+
 # Simulator only: keyboard numpad key -> what the Pico radio keypad would send.
 SIM_KEYPAD = {getattr(pygame, f"K_KP{d}"): str(d) for d in range(10)}
 SIM_KEYPAD.update({pygame.K_KP_ENTER: "ENT", pygame.K_KP_PERIOD: "DEL", pygame.K_KP_MULTIPLY: "CLR"})
@@ -210,6 +214,8 @@ class App:
             g.password_submit()
         elif ev.key == pygame.K_BACKSPACE:
             g.password_backspace()
+        elif ev.key in HISTORY_KEYS:             # password history (password phase only)
+            g.history_key(HISTORY_KEYS[ev.key])
 
     # ----------------------------------------------------------------------- loop
     def step(self, now: float) -> None:

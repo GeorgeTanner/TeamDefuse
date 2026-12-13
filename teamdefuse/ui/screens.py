@@ -409,7 +409,7 @@ class Renderer:
         # One console at a time. (The radio passcode has no console: it is typed on the
         # numpad and shown on the seven-segment display on the Lightboard.)
         captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE    # stays on once the key turned
-        if game.history_open and not captcha_live:
+        if game.history_open and game.modules["PASSWORD"].state == ModState.ACTIVE:
             self.draw_history(surf, game, now, CONSOLE)
         elif captcha_live:
             self.draw_captcha(surf, game, now, CONSOLE)
@@ -546,7 +546,7 @@ class Renderer:
 
     def draw_history(self, surf, game: Game, now: float, r: pygame.Rect):
         """Previous password entries in two columns of ten, chronological or alphabetical.
-        CAPTCHA buttons: 1 close, 2 sort, 3 next page."""
+        Keyboard: Tab close, Up/Down sort, Left/Right page."""
         th = self.th
         alpha = game.history_sort == "alpha"
         pages = game.history_pages()
@@ -571,15 +571,9 @@ class Renderer:
             if len(rows) > per_col:   # rule between the columns
                 cx = r.left + 24 + col_w + 2
                 self.line(surf, th.faint, (cx, top), (cx, top + per_col * pitch - 6), 1)
-        # which button does what
-        names = game.captcha.buttons
-        x = r.left + 24
-        for i, label in enumerate(("CLOSE", "SORT", "PAGE")):
-            if label == "PAGE" and pages < 2:
-                break
-            name = names[i] if i < len(names) else "?"
-            self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), (x, r.bottom - 34, 16, 16))
-            x = self.t(surf, label, (x + 24, r.bottom - 37), 20, th.dim, glow=False).right + 24
+        # which key does what (on the password keyboard)
+        hints = "[TAB] CLOSE   [UP/DOWN] SORT" + ("   [LEFT/RIGHT] PAGE" if pages > 1 else "")
+        self.t(surf, hints, (r.left + 24, r.bottom - 37), 20, th.dim, glow=False)
         self.t(surf, f"{len(game.password_log)} ATTEMPTS", (r.right - 24, r.bottom - 37), 20, th.dim,
                "topright", glow=False)
 

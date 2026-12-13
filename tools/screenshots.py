@@ -50,14 +50,19 @@ def main() -> None:
     g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
     for w in ("Hammer", "anfield", "Bravo7", "Anfield!"):   # a few wrong guesses for the history
         g.password_text(w); g.password_submit(); run(1.7)
-    hw.button(0); run(0.5); shot("06b_history_chronological")
-    hw.button(1); run(0.5); shot("06c_history_alphabetical")
-    hw.button(0); run(0.3)
+    kb = lambda k: app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode="", mod=0))  # noqa: E731
+    for i in range(4):
+        hw.button(i)                                         # CAPTCHA buttons: nothing before the password
+    hw.turn_key(); run(0.3)
+    assert not g.history_open and g.modules["CAPTCHA"].state.value == "LOCKED"
+    kb(pygame.K_TAB); run(0.5); shot("06b_history_chronological")   # password keyboard: Tab
+    kb(pygame.K_DOWN); run(0.5); shot("06c_history_alphabetical")   # Up/Down: sort
+    kb(pygame.K_TAB); run(0.3)
     key = lambda k, u="": app.fac.handle_key(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=u, mod=0))  # noqa: E731
-    app.fac.toggle(); key(pygame.K_z, "z"); run(0.5); shot("06d_console_peek")   # console button 1
-    assert g.history_open and app.fac.peek
-    key(pygame.K_z, "z"); key(pygame.K_ESCAPE); run(0.3)
-    assert not g.history_open and not app.fac.open
+    app.fac.toggle(); key(pygame.K_z, "z"); run(0.5); shot("06d_console_peek")   # console button 1: no effect yet
+    assert not g.history_open and app.fac.peek and "NO EFFECT" in app.fac.message
+    key(pygame.K_ESCAPE); run(0.3)
+    assert not app.fac.open
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")

@@ -70,10 +70,13 @@ python -m teamdefuse --sim --windowed --fast
    direct proportion to how fast the players type (`display.trace_per_key`), gliding
    smoothly between speeds; bigger moments (solves, cartridges) count as a flurry of keys.
    It is purely decorative
-   * **Password history:** every password submitted is logged. CAPTCHA button 1 shows /
-     hides the list on the console, button 2 switches between chronological (numbered,
-     timestamped) and A-Z (each entry once, with how often it was tried). Typing closes it.
-     Once the CAPTCHA has started, the buttons select CAPTCHA answers instead.
+   * **Password history:** every password submitted is logged. On the password keyboard,
+     **Tab** shows / hides the list on the console, **Up/Down** switches between chronological
+     (numbered, timestamped) and A-Z (each entry once, with how often it was tried), and
+     **Left/Right** turn the page. Typing closes it. It exists only while the password is
+     active.
+   * **The password and the CAPTCHA never interfere:** the CAPTCHA key and buttons do
+     nothing until the password is solved, and the keyboard never reaches the CAPTCHA.
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
@@ -153,7 +156,7 @@ python -m teamdefuse --sim --windowed --fast
 | `R` | Reset to standby |
 | `U` | Release all locks (maintenance) |
 | `K` | CAPTCHA key: one turn (starts the CAPTCHA, then confirms the selected answer) |
-| `Z` / `X` / `C` / `B` | CAPTCHA buttons 1–4 (red / green / blue / yellow). While the CAPTCHA is on they select an answer. Before it has started (and after it's solved), `Z` opens/closes the password history, `X` changes its sort and `C` turns the page (20 entries per page). Each press says on screen what it did, or why it did nothing |
+| `Z` / `X` / `C` / `B` | CAPTCHA buttons 1–4 (red / green / blue / yellow). While the CAPTCHA is on they select an answer; otherwise they do nothing. Each press says on screen what it did, or why it did nothing |
 | `Tab` | Peek: shrink the console to a strip at the bottom so the screen is visible (keys still work). Using a CAPTCHA key peeks automatically |
 | `A` | Mute |
 | `Q` | Quit (not allowed mid-game) |

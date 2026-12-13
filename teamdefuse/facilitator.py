@@ -73,9 +73,8 @@ class Facilitator:
         ]
         self.dangerous = {"W", "L", "R", "Q", "7"}
 
-    # CAPTCHA controls, so the facilitator can drive that screen (and the password history,
-    # which buttons 1-3 open, sort and page) without the physical key and buttons. The key is
-    # spring-return: [K] is one turn.
+    # CAPTCHA controls, so the facilitator can drive that screen without the physical key and
+    # buttons. The key is spring-return: [K] is one turn. They never touch the password.
     CAPTCHA_KEYS = {"K", "Z", "X", "C", "B"}
 
     def _captcha_key(self) -> str:
@@ -112,12 +111,12 @@ class Facilitator:
             q = g.captcha.current
             opt = q.options[i] if q and i < len(q.options) else "?"
             return f"{label}: SELECTED {opt} - [K] TURN KEY TO CONFIRM"
-        if i > 2:
-            return f"{label}: ONLY ANSWERS CAPTCHA - TURN THE KEY ([K]) AFTER ACCESS CONTROL"
         g.on_hw_event(HwEvent("captcha_button", i))
-        sort = "A-Z" if g.history_sort == "alpha" else "TIME"
-        page = f", PAGE {g.history_page + 1}/{g.history_pages()}"
-        return f"{label}: PASSWORD HISTORY {'OPEN' if g.history_open else 'CLOSED'} ({sort}{page})"
+        if g.modules["CAPTCHA"].state == ModState.SOLVED:
+            return f"{label}: NO EFFECT - IDENT VERIFY ALREADY SOLVED"
+        if g.modules["PASSWORD"].state != ModState.SOLVED:
+            return f"{label}: NO EFFECT - CAPTCHA ONLY AFTER ACCESS CONTROL ([1])"
+        return f"{label}: NO EFFECT - TURN THE KEY ([K]) TO START THE CAPTCHA"
 
     def _mute(self) -> None:
         if self.audio:

@@ -476,20 +476,20 @@ def test_password_history_toggle_and_sort(rig):
         g.password_submit()
         rig.tick(2)
     assert [e for _t, e in g.password_log] == ["zeta", "Alpha", "mike", "alpha"]
-    rig.hw.button(0)                                   # button 1: open history
+    g.history_key("toggle")                            # Tab: open history
     rig.tick(0.1)
     assert g.history_open and g.history_sort == "time"
     assert [e for _l, e in g.password_history()] == ["zeta", "Alpha", "mike", "alpha"]
-    rig.hw.button(1)                                   # button 2: alphabetical
+    g.history_key("sort")                              # Up/Down: alphabetical
     rig.tick(0.1)
     assert g.history_sort == "alpha"
     assert [e for _l, e in g.password_history()] == ["Alpha", "alpha", "mike", "zeta"]
-    rig.hw.button(1)                                   # and back to chronological
+    g.history_key("sort")                              # and back to chronological
     rig.tick(0.1)
     assert g.history_sort == "time"
     g.password_text("x")                               # typing closes the history
     assert not g.history_open
-    assert g.captcha.index == 0                        # buttons didn't answer the CAPTCHA
+    assert g.captcha.index == 0
 
 
 def test_buttons_select_and_the_key_confirms(rig):
@@ -571,14 +571,14 @@ def test_password_history_pages(rig):
         g.password_text(f"w{i:02d}")
         g.password_submit()
         rig.tick(2)
-    rig.hw.button(0)                                   # open: chronological, latest page
+    g.history_key("toggle")                            # open: chronological, latest page
     rig.tick(0.1)
     assert g.history_pages() == 2 and g.history_page == 1
     assert [e for _l, e in g.history_page_rows()] == [f"w{i:02d}" for i in range(20, 25)]
-    rig.hw.button(2)                                   # button 3: next page (wraps to 1)
+    g.history_key("next")                              # Right: next page (wraps to 1)
     rig.tick(0.1)
     assert g.history_page == 0 and len(g.history_page_rows()) == 20
-    rig.hw.button(1)                                   # A-Z starts on page 1
+    g.history_key("sort")                              # A-Z starts on page 1
     rig.tick(0.1)
     assert g.history_sort == "alpha" and g.history_page == 0
 
@@ -757,3 +757,32 @@ def test_background_tick_stops_when_the_loud_beep_starts(rig):
     r.to_running()
     r.tick(5.0)
     assert not any(x.startswith("timer_tick") for x in r.ann.sfx_played)
+
+
+def test_captcha_and_password_never_interfere(rig):
+    g = rig.to_running()
+    g.password_text("Falcon")
+    g.password_submit()
+    rig.tick(2)
+    for i in range(4):                                  # CAPTCHA buttons before the password:
+        rig.hw.button(i)                                # nothing at all
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert not g.history_open and g.password.buffer == "" and g.captcha.selected is None
+    assert g.modules["CAPTCHA"].state == ModState.LOCKED
+    g.history_key("toggle")                             # history: password keyboard only
+    assert g.history_open
+    rig.solve_password()
+    assert not g.history_open                           # gone with the password
+    g.history_key("toggle")
+    assert not g.history_open
+    rig.hw.button(0)                                    # CAPTCHA not started yet: nothing
+    rig.tick(0.1)
+    assert not g.history_open and g.captcha.selected is None
+    rig.hw.turn_key()
+    rig.hw.button(0)
+    rig.tick(0.1)
+    assert g.captcha.selected == 0
+    g.password_text("abc")                              # the keyboard never reaches the CAPTCHA
+    g.history_key("toggle")
+    assert g.captcha.selected == 0 and not g.history_open
