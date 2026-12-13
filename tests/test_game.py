@@ -647,7 +647,8 @@ def test_bomb_countdown_beep_speeds_up(rig):
     g = rig.to_running()
     beeps = lambda: sum(1 for s in rig.ann.sfx_played if s.startswith("timer_beep"))  # noqa: E731
     rig.tick(10.0, step=0.05)
-    assert beeps() == 0                                   # quiet until the last 10 minutes
+    assert beeps() == 0                                   # loud beep waits for the last 10 minutes
+    assert 9 <= rig.ann.sfx_played.count("timer_tick") <= 11   # soft double tick meanwhile
     g.t = g.duration - 500
     rig.tick(0.05, step=0.05)
     n0 = beeps()
@@ -703,3 +704,18 @@ def test_synth_sounds_resampled_to_the_mixer_rate():
     assert len(to_pcm(one_second, (RATE, -16, 2))) == RATE * 2 * 2
     assert len(to_pcm(one_second, (44100, -16, 2))) == 44100 * 2 * 2   # same duration at 44.1 kHz
     assert len(to_pcm(one_second, (48000, -16, 1))) == 48000 * 2
+
+
+def test_background_tick_stops_when_the_loud_beep_starts(rig):
+    g = rig.to_running()
+    g.t = g.duration - 605
+    rig.tick(0.05, step=0.05)
+    rig.ann.sfx_played.clear()
+    rig.tick(10.0, step=0.05)
+    ticks = rig.ann.sfx_played.count("timer_tick")
+    beeps = rig.ann.sfx_played.count("timer_beep")
+    assert 4 <= ticks <= 6 and 4 <= beeps <= 6           # one or the other, never both
+    r = Rig(timer={"tick": False})
+    r.to_running()
+    r.tick(5.0)
+    assert "timer_tick" not in r.ann.sfx_played
