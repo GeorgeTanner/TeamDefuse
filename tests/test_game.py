@@ -650,7 +650,7 @@ def test_bomb_countdown_beep_speeds_up(rig):
     assert beeps() == 0                                   # loud beep waits for the last 10 minutes
     ticks = [x for x in rig.ann.sfx_played if x.startswith("timer_tick")]
     assert 9 <= len(ticks) <= 11                          # background tick meanwhile, alternating
-    assert all(a != b for a, b in zip(ticks, ticks[1:])) and set(ticks) == {"timer_tick_lo", "timer_tick_hi"}
+    assert all(a != b for a, b in zip(ticks, ticks[1:])) and set(ticks) == {"timer_tick_1", "timer_tick_2"}
     g.t = g.duration - 500
     rig.tick(0.05, step=0.05)
     n0 = beeps()

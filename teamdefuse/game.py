@@ -367,7 +367,7 @@ class Game:
         loud = self.beep and rem <= self.beep_from
         if not loud and not self.tick:
             return
-        # Before the loud beep: a background tick every second, alternating lower / higher.
+        # Before the loud beep: a background tick every second, the beep, then a slightly lower one.
         step = 0.25 if rem <= 10 else 0.5 if rem <= 60 else 1.0
         slot = (step if loud else -1.0, math.ceil(rem / step))   # changes at each step
         if slot != self._beep_slot:
@@ -377,8 +377,8 @@ class Game:
                 return
             if loud:
                 self.ann.sfx("timer_beep_fast" if rem <= 10 else "timer_beep")
-            else:                                  # lower on one second, higher on the next
-                self.ann.sfx("timer_tick_lo" if slot[1] % 2 else "timer_tick_hi")
+            else:                                  # the beep, then the same slightly lower
+                self.ann.sfx("timer_tick_2" if slot[1] % 2 else "timer_tick_1")
 
     def ann_name(self) -> str:
         return str(self.cfg.get_path("branding.ai_name", "AI"))

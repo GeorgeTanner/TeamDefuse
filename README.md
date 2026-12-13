@@ -121,7 +121,7 @@ python -m teamdefuse --sim --windowed --fast
 * **Instability:** rises at `ai.instability_tiers`. Glitches get heavier, tier-1/2 voice
   variants take over, and red herrings start.
 * **Timer:** `timer.on_zero` can be `lose`, `overtime` or `nothing`, and `timer.visible = false`
-  hides the countdown. Until then a background tick sounds every second, alternating a lower and a higher beep
+  hides the countdown. Until then a background tick sounds every second, alternating the countdown beep and the same beep slightly lower
   (`timer.tick`). In the last 10 minutes the louder bomb countdown beep takes over (`timer.beep`,
   `timer.beep_from = 600`): every second, twice a second in the last minute and four times a
   second (higher) in the last 10 s. Suspense music fades in at the same point
