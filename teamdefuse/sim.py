@@ -139,7 +139,6 @@ class SimHardware(Hardware):
         self.locks = [False] * slot_count
         self.compartment_locked = True
         self.ejected: list[str] = []
-        self.key_on = False
 
     def set_slot_lock(self, index: int, locked: bool) -> None:
         self.locks[index] = locked
@@ -167,9 +166,10 @@ class SimHardware(Hardware):
                 self.occupied[i] = False
                 self.events.put(HwEvent("slot", i, 0))
 
-    def toggle_key(self) -> None:
-        self.key_on = not self.key_on
-        self.events.put(HwEvent("captcha_key", int(self.key_on)))
+    def turn_key(self) -> None:
+        """One turn of the spring-return CAPTCHA key: turned, then it springs back."""
+        self.events.put(HwEvent("captcha_key", 1))
+        self.events.put(HwEvent("captcha_key", 0))
 
     def button(self, i: int) -> None:
         self.events.put(HwEvent("captcha_button", i))
@@ -183,8 +183,8 @@ SIM_KEYS: dict[str, tuple[str, object]] = {
     "s": ("Simon solved", lambda b, h, g: b.inject("SIMON", "SOLVED")),
     "a": ("Simon progress +1", lambda b, h, g: b.inject("SIMON", f"PROG:{g.simon_progress[0] + 1}:12")),
     "x": ("Simon strike", lambda b, h, g: b.inject("SIMON", "STRIKE:WRONG")),
-    "k": ("CAPTCHA key in / out", lambda b, h, g: h.toggle_key()),
-    "1": ("CAPTCHA button 1 (red)", lambda b, h, g: h.button(0)),
+    "k": ("CAPTCHA key turn (start / confirm)", lambda b, h, g: h.turn_key()),
+    "1": ("CAPTCHA button 1 (red): select", lambda b, h, g: h.button(0)),
     "2": ("CAPTCHA button 2 (green)", lambda b, h, g: h.button(1)),
     "3": ("CAPTCHA button 3 (blue)", lambda b, h, g: h.button(2)),
     "4": ("CAPTCHA button 4 (yellow)", lambda b, h, g: h.button(3)),

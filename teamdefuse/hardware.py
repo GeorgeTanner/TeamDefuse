@@ -7,7 +7,7 @@ through the Arduino Bridge (RPC via arduino-router). The game only sees the smal
 
 Events delivered to the game (kind, a, b):
     ("slot", index, 1|0)            cartridge inserted / removed
-    ("captcha_key", 1|0, 0)         keyswitch on / off
+    ("captcha_key", 1|0, 0)         spring-return keyswitch turned / released (only the turn counts)
     ("captcha_button", index, 0)    coloured answer button pressed (index into captcha.buttons)
 """
 from __future__ import annotations

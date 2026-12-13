@@ -70,9 +70,10 @@ def main() -> None:
     assert g.radio.buffer == "", "the keyboard must not reach the radio code"
     press(pygame.K_KP4, "4"); press(pygame.K_KP7, "7"); run(0.4); shot("08_radio_entry")   # sim keypad: "47---"
     assert g.radio.buffer == "47" and bus.mods["LIGHTBOARD"].seg == ("47---", False)
-    hw.toggle_key(); run(0.3); hw.button(1); run(9); shot("09_captcha")
-    hw.button(0); run(2); hw.button(2); run(5)        # q2 wrong then right
-    hw.button(2); run(5)                              # q3 solved
+    hw.turn_key(); run(0.3); hw.button(1); hw.turn_key(); run(9)          # start; q1 right
+    hw.button(0); run(0.3); shot("09_captcha")                              # q2: answer selected
+    hw.turn_key(); run(2); hw.button(2); hw.turn_key(); run(5)              # q2 wrong then right
+    hw.button(2); hw.turn_key(); run(5)                                     # q3 solved
     bus.inject("LIGHTBOARD", "SOLVED"); run(4)
     hw.insert_next(); hw.insert_next(); run(4); shot("10_two_cartridges")
     g.do_not_push(); run(9); shot("11_simon")

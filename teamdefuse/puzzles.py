@@ -132,7 +132,7 @@ class CaptchaPuzzle:
     index: int = 0
     revealed: list[str] = field(default_factory=list)
     wrong: int = 0
-    key_on: bool = False
+    selected: int | None = None     # answer picked with a button, confirmed by turning the key
 
     @classmethod
     def from_config(cls, cfg) -> "CaptchaPuzzle":
@@ -155,11 +155,20 @@ class CaptchaPuzzle:
     def current(self) -> CaptchaQuestion | None:
         return None if self.solved else self.questions[self.index]
 
-    def press(self, button: int) -> str | None:
-        """Returns 'correct', 'wrong', 'solved' or None (ignored)."""
+    def select(self, button: int) -> bool:
         q = self.current
-        if q is None or not self.key_on or not (0 <= button < len(q.options)):
+        if q is None or not (0 <= button < len(q.options)):
+            return False
+        self.selected = button
+        return True
+
+    def confirm(self) -> str | None:
+        """Turning the key: checks the selected answer. Returns 'correct', 'wrong', 'solved',
+        or None when nothing is selected."""
+        q = self.current
+        if q is None or self.selected is None:
             return None
+        button, self.selected = self.selected, None
         if q.options[button].upper() == q.answer.upper():
             if q.reveal:
                 self.revealed.append(q.reveal)
@@ -168,7 +177,12 @@ class CaptchaPuzzle:
         self.wrong += 1
         return "wrong"
 
+    def press(self, button: int) -> str | None:
+        """Select and confirm in one go."""
+        return self.confirm() if self.select(button) else None
+
     def force_solve(self) -> None:
+        self.selected = None
         while not self.solved:
             q = self.questions[self.index]
             if q.reveal:

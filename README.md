@@ -24,7 +24,7 @@ python -m teamdefuse --sim --windowed --fast
 ```
 
 * **F1** lists the simulator keys. Hold **Left Ctrl** and press a letter to act as a player:
-  `L` solves the Lightboard, `K` inserts/removes the CAPTCHA key, `1`–`4` press the CAPTCHA
+  `L` solves the Lightboard, `K` turns the CAPTCHA key, `1`–`4` press the CAPTCHA
   buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
   finale, `5`–`9` unplug or replug a board (`9` = radio keypad).
 * Type the password on the keyboard (default `Anfi3ld!`, case-sensitive, any characters) and press Enter. The radio passcode
@@ -73,7 +73,7 @@ python -m teamdefuse --sim --windowed --fast
    * **Password history:** every password submitted is logged. CAPTCHA button 1 shows /
      hides the list on the console, button 2 switches between chronological (numbered,
      timestamped) and A-Z (each entry once, with how often it was tried). Typing closes it.
-     Once the CAPTCHA key is in, the buttons answer the CAPTCHA questions instead.
+     Once the CAPTCHA has started, the buttons select CAPTCHA answers instead.
 4. **Password solved:** the compartment latch releases and Simon is scheduled
    `simon.auto_trigger_after` seconds later.
    * **Radio** starts now. The Teensy plays the signals; the team decodes the Morse and punches
@@ -89,10 +89,14 @@ python -m teamdefuse --sim --windowed --fast
      * DEL deletes a digit; holding DEL (0.8 s) clears the whole code.
      * Wrong: `Err` blinks for `radio.attempt_lockout` seconds, then it clears. Right: `OPEn`.
      The code is sent to the Teensy at every ARM (`CMD:CODE:<digits>`).
-   * **CAPTCHA** starts when its key is inserted. The questions and coloured answers are on
-     screen; each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from
-     the Lightboard.
-   * When both are live, whichever the team touched last has the console.
+   * **CAPTCHA** has a spring-return key (turned or not turned; it springs back).
+     * The first turn after the password starts it, and it then **stays on** until it's
+       solved. During Simon it is hidden and frozen; it comes back by itself afterwards.
+     * The coloured buttons **select** an answer (boxed on screen; the last press counts).
+       **Turning the key again confirms it.** A turn with nothing selected shows "SELECT AN
+       ANSWER".
+     * Each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from the
+       Lightboard.
 5. **Simon (self-destruct):**
    * **DO NOT PUSH** before Simon has run: forfeit, full run now, and a shorter punishment
      run comes back at the scheduled time.
@@ -148,8 +152,8 @@ python -m teamdefuse --sim --windowed --fast
 | `W` / `L` | Force win / lose |
 | `R` | Reset to standby |
 | `U` | Release all locks (maintenance) |
-| `K` | CAPTCHA key in / out |
-| `Z` / `X` / `C` / `B` | CAPTCHA buttons 1–4 (red / green / blue / yellow). With the key out (or before the CAPTCHA is live), `Z` opens/closes the password history, `X` changes its sort and `C` turns the page (20 entries per page). Each press says on screen what it did, or why it did nothing |
+| `K` | CAPTCHA key: one turn (starts the CAPTCHA, then confirms the selected answer) |
+| `Z` / `X` / `C` / `B` | CAPTCHA buttons 1–4 (red / green / blue / yellow). While the CAPTCHA is on they select an answer. Before it has started (and after it's solved), `Z` opens/closes the password history, `X` changes its sort and `C` turns the page (20 entries per page). Each press says on screen what it did, or why it did nothing |
 | `Tab` | Peek: shrink the console to a strip at the bottom so the screen is visible (keys still work). Using a CAPTCHA key peeks automatically |
 | `A` | Mute |
 | `Q` | Quit (not allowed mid-game) |

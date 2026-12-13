@@ -18,7 +18,7 @@
 const uint8_t SLOT_PINS[]    = {2, 3, 4};        // cartridge present switches
 const uint8_t LOCK_PINS[]    = {5, 6, 7};        // lock solenoid MOSFET gates
 const uint8_t LATCH_PIN      = 8;                // compartment latch solenoid
-const uint8_t KEY_PIN        = 9;                // CAPTCHA keyswitch (to GND when ON)
+const uint8_t KEY_PIN        = 9;                // CAPTCHA spring-return keyswitch (to GND while turned)
 const uint8_t BUTTON_PINS[]  = {10, 11, 12, 13}; // RED, GREEN, BLUE, YELLOW (order = captcha.buttons)
 const uint8_t EJECT_PINS[]   = {A0};             // index 0 = CAPTCHA (see EJECTORS in hardware.py)
 

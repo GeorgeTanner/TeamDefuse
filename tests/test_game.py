@@ -314,13 +314,15 @@ def test_captcha_flow(rig):
     rig.hw.button(0)
     rig.tick(0.1)
     assert g.captcha.index == 0                    # key not turned: ignored
-    rig.hw.toggle_key()
+    rig.hw.turn_key()                              # first turn: the CAPTCHA starts
     for q in list(g.captcha.questions):
         wrong = next(i for i, o in enumerate(q.options) if o != q.answer)
         right = q.options.index(q.answer)
         rig.hw.button(wrong)
+        rig.hw.turn_key()                          # confirm: wrong
         rig.tick(0.1)
         rig.hw.button(right)
+        rig.hw.turn_key()
         rig.tick(0.1)
     assert g.modules["CAPTCHA"].state == ModState.SOLVED
     assert len(g.captcha.revealed) == len(g.captcha.questions)
@@ -385,19 +387,18 @@ def test_protocol_parse():
 
 
 # ------------------------------------------------------------------ manual-driven flow
-def test_captcha_starts_only_when_key_inserted_after_password(rig):
+def test_captcha_starts_only_when_key_turned_after_password(rig):
     g = rig.to_running()
-    rig.hw.toggle_key()                            # key can't be reached before the password
+    rig.hw.turn_key()                              # key can't be reached before the password
     rig.tick(0.1)
     assert g.modules["CAPTCHA"].state == ModState.LOCKED
-    rig.hw.toggle_key()                            # key out again
-    rig.tick(0.1)
     rig.solve_password()
     assert g.modules["CAPTCHA"].state == ModState.LOCKED
-    rig.hw.toggle_key()
+    rig.hw.turn_key()
     rig.tick(0.1)
-    assert g.modules["CAPTCHA"].state == ModState.ACTIVE
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE    # and stays on once the key springs back
     assert "captcha_key_on" in rig.ann.said
+    assert g.captcha.index == 0                    # the starting turn confirms nothing
 
 
 def test_radio_passcode_entered_on_numpad(rig):
@@ -420,7 +421,7 @@ def test_radio_passcode_entered_on_numpad(rig):
 def test_simon_pauses_other_puzzles_but_not_the_clock(rig):
     g = rig.to_running()
     rig.solve_password()
-    rig.hw.toggle_key()
+    rig.hw.turn_key()
     rig.tick(0.1)
     for n in ("LIGHTBOARD", "RADIO"):
         rig.bus.mods[n].sent.clear()
@@ -428,7 +429,9 @@ def test_simon_pauses_other_puzzles_but_not_the_clock(rig):
     assert rig.bus.mods["LIGHTBOARD"].sent[-1] == "DISABLE"
     assert rig.bus.mods["RADIO"].sent[-1] == "DISABLE"
     g.radio_text("1")
-    rig.hw.button(1)
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
     rig.bus.inject("LIGHTBOARD", "STRIKE")
     t0, rem0 = g.t, g.remaining
     rig.tick(5)
@@ -489,15 +492,48 @@ def test_password_history_toggle_and_sort(rig):
     assert g.captcha.index == 0                        # buttons didn't answer the CAPTCHA
 
 
-def test_buttons_answer_captcha_when_its_key_is_in(rig):
+def test_buttons_select_and_the_key_confirms(rig):
     g = rig.to_running()
     rig.solve_password()
-    rig.hw.toggle_key()
+    rig.hw.turn_key()
     rig.tick(0.1)
     q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
+    right = q.options.index(q.answer)
+    wrong = next(i for i, o in enumerate(q.options) if o != q.answer)
+    rig.hw.turn_key()                                  # nothing selected yet
     rig.tick(0.1)
-    assert g.captcha.index == 1 and not g.history_open
+    assert g.captcha.index == 0 and g.flash.text == "SELECT AN ANSWER"
+    rig.hw.button(right)
+    rig.hw.button(wrong)                               # change of mind: the last press counts
+    rig.tick(0.1)
+    assert g.captcha.selected == wrong and g.captcha.index == 0 and not g.history_open
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.index == 0 and g.captcha.wrong == 1 and g.captcha.selected is None
+    rig.hw.button(right)
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.index == 1
+
+
+def test_captcha_stays_on_through_simon_and_back(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    g.force_simon()
+    rig.hw.button(0)
+    rig.hw.turn_key()                                  # frozen during Simon
+    rig.tick(0.1)
+    assert g.captcha.selected is None and g.captcha.index == 0
+    rig.bus.inject("SIMON", "SOLVED")
+    rig.tick(0.1)
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE   # back on, no new turn needed
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.index == 1
 
 
 def test_password_max_length_is_ten(rig):

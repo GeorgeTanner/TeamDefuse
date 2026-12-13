@@ -180,7 +180,7 @@ class Game:
         self.history_open = False           # console shows the password history instead
         self.history_sort = "time"          # "time" (chronological) | "alpha" (alphabetical)
         self.history_page = 0               # which page of HISTORY_PER_PAGE entries is shown
-        self.captcha_available = False      # password solved: key can now be inserted
+        self.captcha_available = False      # password solved: the key can now start the CAPTCHA
         self.focus = "RADIO"                # which console has the screen when both are live
         self.captcha = CaptchaPuzzle.from_config(self.cfg)
         self.simon = SimonState.WAITING
@@ -547,10 +547,8 @@ class Game:
             self.hw.set_compartment_locked(False)
             self._say("password_granted", "high")
             self._activate("RADIO")          # passcode entry on the numpad starts now
-            self.captcha_available = True     # CAPTCHA starts when its key goes in
+            self.captcha_available = True     # CAPTCHA starts when its key is turned
             self.modules["CAPTCHA"].activated_at = self.modules["CAPTCHA"].last_progress = self.t
-            if self.captcha.key_on:
-                self._activate_captcha()
             if self.simon_due is None:
                 self.simon_due = self.t + self.simon_delay
         else:
@@ -776,38 +774,57 @@ class Game:
         if ev.kind == "slot":
             self._slot_changed(ev.a, bool(ev.b))
         elif ev.kind == "captcha_key":
-            self.captcha.key_on = bool(ev.a)
-            if self.phase not in IN_GAME:
+            # Spring-return keyswitch: only the turn (1) matters, the release (0) does nothing.
+            # First turn (after the password) starts the CAPTCHA, which then stays on; every
+            # later turn confirms the answer selected with the buttons.
+            if not ev.a or self.phase not in IN_GAME:
                 return
             m = self.modules["CAPTCHA"]
-            if self.captcha.key_on and self.captcha_available and m.state == ModState.LOCKED:
+            if self.captcha_available and m.state == ModState.LOCKED:
                 self._activate_captcha()
             elif m.state == ModState.ACTIVE:
-                self.ann.sfx("key")
-                if self.captcha.key_on:
-                    self.focus = "CAPTCHA"
+                self.captcha_confirm()
         elif ev.kind == "captcha_button":
-            # While the CAPTCHA terminal is live (key in) the buttons answer its questions;
-            # otherwise button 1 shows/hides the password history and button 2 changes its sort.
-            if self.modules["CAPTCHA"].state == ModState.ACTIVE and self.captcha.key_on:
-                self.captcha_press(ev.a)
+            # While the CAPTCHA is on, the buttons select an answer; before it starts (and once
+            # it's solved) button 1 shows/hides the password history, 2 sorts, 3 turns the page.
+            if self.modules["CAPTCHA"].state == ModState.ACTIVE:
+                self.captcha_select(ev.a)
             else:
                 self.history_button(ev.a)
 
     def _activate_captcha(self) -> None:
         self._activate("CAPTCHA")
-        self._log("Identity verification key inserted")
+        self._log("Identity verification key turned")
         self.focus = "CAPTCHA"
         self.ann.sfx("key")
         if not self.simon_running:
             self._say("captcha_key_on", "normal")
 
-    def captcha_press(self, button: int) -> None:
-        if self.phase not in IN_GAME or self.inputs_frozen or self.modules["CAPTCHA"].state != ModState.ACTIVE:
+    def _captcha_live(self) -> bool:
+        return self.phase in IN_GAME and not self.inputs_frozen and \
+            self.modules["CAPTCHA"].state == ModState.ACTIVE
+
+    def captcha_select(self, button: int) -> None:
+        if not self._captcha_live():
+            return
+        self.history_open = False
+        if self.captcha.select(button):
+            self.focus = "CAPTCHA"
+            self.ann.sfx("blip")
+            self._emit("captcha_select", button=button)
+
+    def captcha_confirm(self) -> None:
+        """The key turned while the CAPTCHA is on: check the selected answer."""
+        if not self._captcha_live():
             return
         self.focus = "CAPTCHA"
+        button = self.captcha.selected
+        if button is None:
+            self.ann.sfx("key")
+            self._flash("SELECT AN ANSWER", "warn", 1.2)
+            return
         q = self.captcha.current
-        res = self.captcha.press(button)
+        res = self.captcha.confirm()
         if res is None:
             return
         answer = dict(button=self.captcha.buttons[button] if button < len(self.captcha.buttons) else "?",
@@ -829,6 +846,11 @@ class Game:
                 self.ann.sfx("progress")
                 self._flash("VERIFIED", "ok", 1.2)
                 self._say("captcha_correct", "low")
+
+    def captcha_press(self, button: int) -> None:
+        """Select an answer and turn the key, in one go."""
+        self.captcha_select(button)
+        self.captcha_confirm()
 
     # ---------------------------------------------------------------- code entry
     # Password (keyboard) before the compartment opens, radio passcode (Pico keypad, never the keyboard) after.

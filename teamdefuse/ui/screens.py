@@ -408,7 +408,7 @@ class Renderer:
         self.draw_timer(surf, game, now, pygame.Rect(326, 46, 622, 118))
         # One console at a time. (The radio passcode has no console: it is typed on the
         # numpad and shown on the seven-segment display on the Lightboard.)
-        captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE and game.captcha.key_on
+        captcha_live = game.modules["CAPTCHA"].state == ModState.ACTIVE    # stays on once the key turned
         if game.history_open and not captcha_live:
             self.draw_history(surf, game, now, CONSOLE)
         elif captcha_live:
@@ -525,9 +525,21 @@ class Renderer:
             cy = y + (i // 2) * 56
             name = cp.buttons[i] if i < len(cp.buttons) else "?"
             sw = pygame.Rect(cx, cy + 4, 30, 30)
+            chosen = cp.selected == i
+            if chosen:      # the selected answer: boxed, waiting for the key
+                box = pygame.Rect(cx - 8, cy - 4, colw - 16, 46)
+                self.fill(surf, th.faint, box)
+                self.outline(surf, th.hi, box, 2)
             self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), sw)
             self.outline(surf, th.hi, sw, 1)
-            self.t(surf, opt, (cx + 44, cy), 32, th.fg)
+            self.t(surf, opt, (cx + 44, cy), 32, th.hi if chosen else th.fg)
+        prompt_y = r.bottom - (48 if cp.revealed else 18)
+        if cp.selected is None:
+            self.t(surf, "PRESS A BUTTON TO SELECT AN ANSWER", (r.left + 24, prompt_y), 20, th.dim,
+                   "bottomleft", glow=False)
+        else:   # pulses, never vanishes
+            self.t(surf, "TURN KEY TO CONFIRM", (r.left + 24, prompt_y), 24,
+                   th.warn if self.blink(now, 1.2) else th.dim, "bottomleft")
         if cp.revealed:
             self.t(surf, "DECRYPTED: " + "  |  ".join(cp.revealed), (r.left + 24, r.bottom - 14), 20, th.warn,
                    "bottomleft", glow=False)
@@ -630,7 +642,7 @@ class Renderer:
                  f"ERRORS {game.strikes}    REMAINING {fmt_time(max(0, game.remaining))}")
         self.t(surf, stats, (r.centerx, r.top + 16), 22, th.hi, "midtop")
         skip = ("link", "cartridge released", "cartridge seated", "paused", "resumed", "instability",
-                "key inserted")
+                "key turned")
         evs = [e for e in game.events if not any(k in e.text.lower() for k in skip)][-12:]
         for i, e in enumerate(evs):
             cx = r.left + 24 + (i // 6) * 350

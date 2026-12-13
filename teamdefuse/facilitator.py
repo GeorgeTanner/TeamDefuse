@@ -63,7 +63,7 @@ class Facilitator:
             Action("L", "FORCE LOSE", g.force_lose, ig),
             Action("R", "RESET TO STANDBY", g.reset_to_standby, lambda: g.phase != Phase.BOOT),
             Action("U", "RELEASE ALL LOCKS", g.unlock_all, lambda: g.phase not in IN_GAME),
-            Action("K", "CAPTCHA KEY IN / OUT", self._captcha_key, lambda: True),
+            Action("K", "CAPTCHA KEY TURN", self._captcha_key, lambda: True),
             Action("Z", "CAPTCHA BTN 1 (RED)", lambda: self._captcha_button(0), lambda: True),
             Action("X", "CAPTCHA BTN 2 (GREEN)", lambda: self._captcha_button(1), lambda: True),
             Action("C", "CAPTCHA BTN 3 (BLUE)", lambda: self._captcha_button(2), lambda: True),
@@ -74,25 +74,31 @@ class Facilitator:
         self.dangerous = {"W", "L", "R", "Q", "7"}
 
     # CAPTCHA controls, so the facilitator can drive that screen (and the password history,
-    # which buttons 1 and 2 open and sort) without the physical key and buttons.
+    # which buttons 1-3 open, sort and page) without the physical key and buttons. The key is
+    # spring-return: [K] is one turn.
     CAPTCHA_KEYS = {"K", "Z", "X", "C", "B"}
 
     def _captcha_key(self) -> str:
+        """One turn of the spring-return key (turn and release)."""
         g = self.game
-        on = not g.captcha.key_on
-        if hasattr(g.hw, "key_on"):        # simulator: keep its own key state in step
-            g.hw.key_on = on
-        g.on_hw_event(HwEvent("captcha_key", int(on)))   # applied now, so the message is right
+        m = g.modules["CAPTCHA"]
+        before, q, sel = m.state, g.captcha.index, g.captcha.selected
+        g.on_hw_event(HwEvent("captcha_key", 1))       # applied now, so the message is right
+        g.on_hw_event(HwEvent("captcha_key", 0))
         if g.phase not in IN_GAME:
-            return f"KEY {'IN' if on else 'OUT'} - NO EFFECT UNTIL A GAME IS RUNNING ([S])"
-        if not on:
-            return "KEY OUT - [Z] PASSWORD HISTORY, [X] SORT, [C] NEXT PAGE"
-        state = g.modules["CAPTCHA"].state
-        if state == ModState.ACTIVE:
-            return "KEY IN - CAPTCHA LIVE: [Z][X][C][B] ANSWER"
-        if state == ModState.SOLVED:
-            return "KEY IN - IDENT VERIFY ALREADY SOLVED"
-        return "KEY IN - CAPTCHA STARTS ONCE ACCESS CONTROL IS SOLVED ([1])"
+            return "KEY TURNED - NO EFFECT UNTIL A GAME IS RUNNING ([S])"
+        if g.inputs_frozen:
+            return "KEY TURNED - NO EFFECT: INPUTS FROZEN (PAUSED / SELF-DESTRUCT)"
+        if before == ModState.LOCKED:
+            if m.state == ModState.ACTIVE:
+                return "KEY TURNED - CAPTCHA STARTED: [Z][X][C][B] SELECT, [K] CONFIRM"
+            return "KEY TURNED - NO EFFECT: CAPTCHA STARTS ONCE ACCESS CONTROL IS SOLVED ([1])"
+        if before == ModState.SOLVED:
+            return "KEY TURNED - IDENT VERIFY ALREADY SOLVED"
+        if sel is None:
+            return "KEY TURNED - NOTHING SELECTED: [Z][X][C][B] FIRST"
+        ok = g.captcha.index > q
+        return f"KEY TURNED - QUESTION {q + 1}: {'CORRECT' if ok else 'WRONG'}"
 
     def _captcha_button(self, i: int) -> str:
         g = self.game
@@ -101,14 +107,13 @@ class Facilitator:
             return f"{label}: NO EFFECT - START A GAME FIRST ([S])"
         if g.inputs_frozen:
             return f"{label}: NO EFFECT - INPUTS FROZEN (PAUSED / SELF-DESTRUCT)"
-        live = g.modules["CAPTCHA"].state == ModState.ACTIVE and g.captcha.key_on
-        if live:
-            q = g.captcha.index
+        if g.modules["CAPTCHA"].state == ModState.ACTIVE:
             g.on_hw_event(HwEvent("captcha_button", i))
-            return f"{label}: ANSWERED QUESTION {q + 1}"
+            q = g.captcha.current
+            opt = q.options[i] if q and i < len(q.options) else "?"
+            return f"{label}: SELECTED {opt} - [K] TURN KEY TO CONFIRM"
         if i > 2:
-            why = "KEY IS OUT ([K])" if not g.captcha.key_on else "CAPTCHA NOT ACTIVE YET"
-            return f"{label}: ONLY ANSWERS CAPTCHA - {why}"
+            return f"{label}: ONLY ANSWERS CAPTCHA - TURN THE KEY ([K]) AFTER ACCESS CONTROL"
         g.on_hw_event(HwEvent("captcha_button", i))
         sort = "A-Z" if g.history_sort == "alpha" else "TIME"
         page = f", PAGE {g.history_page + 1}/{g.history_pages()}"
@@ -243,7 +248,8 @@ class Facilitator:
             rep = f"[{m.reported}]" if m.reported else ""
             prog = f"{m.progress[0]}/{m.progress[1]}" if m.progress[1] else ""
             lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
-        cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (" KEY IN" if g.captcha.key_on else "")
+        sel = g.captcha.selected
+        cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (f" SEL {sel + 1}" if sel is not None else "")
         keypad = "" if not g.numpad_module else ("  KEYPAD OK" if g.numpad_online else "  KEYPAD NO LINK")
         lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}{keypad}")
         if g.phase == Phase.STANDBY:   # pre-flight check before a session
@@ -287,8 +293,7 @@ class Facilitator:
         rect = pygame.Rect(0, 516, 960, 24)
         r.shade(surf, rect, 235)
         r.hline(surf, th.warn, 0, 960, rect.top)
-        key = "IN" if self.game.captcha.key_on else "OUT"
-        r.t(surf, f"CONSOLE  [K] KEY {key}   [Z] RED  [X] GREEN  [C] BLUE  [B] YELLOW",
+        r.t(surf, "CONSOLE  [K] TURN KEY   [Z] RED  [X] GREEN  [C] BLUE  [B] YELLOW",
             (10, rect.top + 4), 16, th.warn, glow=False)
         r.t(surf, f"KEY {self.last_key or '-'}   [TAB] FULL  [ESC] CLOSE", (950, rect.top + 4), 16, th.dim, "topright", glow=False)
         if self.message:
