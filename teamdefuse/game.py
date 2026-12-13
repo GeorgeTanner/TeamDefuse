@@ -120,7 +120,7 @@ class Game:
         # second in the last 10 s. Starts when beep_from seconds are left (big = whole game).
         self.beep = bool(g("timer.beep", True))
         self.beep_from = float(g("timer.beep_from", 600))
-        self.tick = bool(g("timer.tick", True))           # quiet double tick until then
+        self.tick = bool(g("timer.tick", True))           # background tick until then
         self.music_from = float(g("timer.music_from", 600))   # suspense music, last 10 min
         self._music: str | None = None
         self.strike_penalty = float(g("strikes.penalty_seconds", 30))
@@ -367,7 +367,7 @@ class Game:
         loud = self.beep and rem <= self.beep_from
         if not loud and not self.tick:
             return
-        # Before the loud beep: a quiet double tick every second, under everything else.
+        # Before the loud beep: a background tick every second, alternating lower / higher.
         step = 0.25 if rem <= 10 else 0.5 if rem <= 60 else 1.0
         slot = (step if loud else -1.0, math.ceil(rem / step))   # changes at each step
         if slot != self._beep_slot:
@@ -377,8 +377,8 @@ class Game:
                 return
             if loud:
                 self.ann.sfx("timer_beep_fast" if rem <= 10 else "timer_beep")
-            else:
-                self.ann.sfx("timer_tick")
+            else:                                  # lower on one second, higher on the next
+                self.ann.sfx("timer_tick_lo" if slot[1] % 2 else "timer_tick_hi")
 
     def ann_name(self) -> str:
         return str(self.cfg.get_path("branding.ai_name", "AI"))

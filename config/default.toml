@@ -48,8 +48,8 @@ beep       = true               # bomb countdown beep: every second, faster in t
                                 # and the last 10 s. Replace with assets/sfx/timer_beep.wav and
                                 # timer_beep_fast.wav if you have better sounds.
 beep_from  = 600                # start beeping when this many seconds are left (600 = last 10 min)
-tick       = true               # quiet double tick every second for the rest of the game, until
-                                # the loud beep takes over (assets/sfx/timer_tick.wav replaces it)
+tick       = true               # background tick every second, alternating lower / higher, until the
+                                # loud beep takes over (timer_tick_lo.wav / timer_tick_hi.wav replace it)
 music_from = 600                # suspense music fades in when this many seconds are left. Built-in
                                 # placeholder loop; drop assets/sfx/suspense.ogg (or .wav) to replace it
 
