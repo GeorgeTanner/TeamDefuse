@@ -318,6 +318,29 @@ def _suspense() -> list[float]:
     return [0.8 * v / peak for v in out]
 
 
+def to_pcm(samples: list[float], mixer: tuple | None) -> bytes:
+    """Raw 16-bit PCM for the mixer as it ACTUALLY runs. The mixer is often already open at
+    44.1 kHz (pygame.init() opens it before our pre_init), so the synthesised sounds, made
+    at RATE, are resampled; otherwise they would play at double speed, an octave up."""
+    freq, _fmt, channels = mixer or (RATE, -16, 2)
+    if freq != RATE and samples:
+        step = RATE / freq
+        n = int(len(samples) / step)
+        last = len(samples) - 1
+        out = []
+        for i in range(n):
+            x = i * step
+            j = int(x)
+            k = j + 1 if j < last else last
+            out.append(samples[j] + (samples[k] - samples[j]) * (x - j))
+        samples = out
+    pcm = array("h")
+    for s in samples:
+        v = int(max(-1.0, min(1.0, s)) * 32000)
+        pcm.extend([v] * channels)
+    return pcm.tobytes()
+
+
 class Audio:
     """The game's Announcer: voice + sfx + ambience behind one object."""
 
@@ -361,13 +384,7 @@ class Audio:
             if path.exists():
                 snd = pygame.mixer.Sound(str(path))
             else:
-                samples = synth(name)
-                pcm = array("h")
-                for s in samples:
-                    v = int(max(-1.0, min(1.0, s)) * 32000)
-                    pcm.append(v)
-                    pcm.append(v)
-                snd = pygame.mixer.Sound(buffer=pcm.tobytes())
+                snd = pygame.mixer.Sound(buffer=to_pcm(synth(name), pygame.mixer.get_init()))
         except Exception as e:  # noqa: BLE001
             log.warning("sfx %s failed: %s", name, e)
         self._sfx[name] = snd

@@ -695,3 +695,11 @@ def test_suspense_music_in_the_last_ten_minutes(rig):
     g._win()
     rig.tick(0.1)
     assert rig.ann.music_now is None                       # game over: fades out
+
+
+def test_synth_sounds_resampled_to_the_mixer_rate():
+    from teamdefuse.audio import RATE, to_pcm
+    one_second = [0.5] * RATE
+    assert len(to_pcm(one_second, (RATE, -16, 2))) == RATE * 2 * 2
+    assert len(to_pcm(one_second, (44100, -16, 2))) == 44100 * 2 * 2   # same duration at 44.1 kHz
+    assert len(to_pcm(one_second, (48000, -16, 1))) == 48000 * 2
