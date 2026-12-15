@@ -5,9 +5,8 @@
 [branding]
 client     = ""                 # team / company name: header shows TEAMDEFUSE // <CLIENT>.
                                 # Can also be typed before a session: facilitator console, [N].
-# corp / ai_name / unit_name are only used in the AI's voice lines, never on screen.
+# corp / unit_name are only used in the AI's voice lines, never on screen. The AI has no name.
 corp       = "ORREY-VANCE INDUSTRIAL"
-ai_name    = "CUSTODIAN"
 unit_name  = "CONTAINMENT UNIT V-730"
 theme      = "green"            # "green" or "amber" phosphor
 monochrome = true               # single-phosphor terminal: warnings shown bright, not red

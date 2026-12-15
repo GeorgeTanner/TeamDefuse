@@ -5,7 +5,7 @@
 #          preferred once the AI reaches them.
 #   priority (per trigger) = low | normal | high | critical
 #          low: dropped if anything else is playing.  critical: interrupts everything.
-# {ai}, {corp} and {unit} are replaced from [branding].
+# {corp} and {unit} are replaced from [branding]. The AI has no name.
 #
 # HINT TEXT IS PLACEHOLDER: rewrite hint_* lines once the physical clues are final.
 
@@ -18,8 +18,8 @@ variants = [
 [lines.intro]
 priority = "critical"
 variants = [
-  { file = "intro_1.wav", text = "Good morning, crew. I am {ai}, custodial intelligence of {corp}. A containment fault has armed the device in front of you. Detonation is scheduled. You are, regrettably, the nearest available personnel. Begin with access control. I will be monitoring your progress. Closely." },
-  { file = "intro_2.wav", text = "Attention. This is {ai}. The device before you has entered terminal arming sequence. Company policy requires that you attempt to disarm it. Your performance is being recorded for review. Start at the access terminal." },
+  { file = "intro_1.wav", text = "Good morning, crew. This is the {corp} system intelligence. A containment fault has armed the device in front of you. Detonation is scheduled. You are, regrettably, the nearest available personnel. Begin with access control. I will be monitoring your progress. Closely." },
+  { file = "intro_2.wav", text = "Attention. The device before you has entered terminal arming sequence. Company policy requires that you attempt to disarm it. Your performance is being recorded for review. Start at the access terminal." },
 ]
 
 [lines.password_wrong]

@@ -42,6 +42,12 @@ class Spoken:
     trigger: str
 
 
+class _Blank(dict):
+    """Placeholders that aren't configured (e.g. an old {ai}) come out empty, never crash."""
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
 class Voice:
     def __init__(self, cfg, mixer_ok: bool, rng: random.Random | None = None) -> None:
         self.cfg = cfg
@@ -58,7 +64,6 @@ class Voice:
         self._warned: set[str] = set()
         self.volume = float(cfg.get_path("audio.voice_volume", 1.0))
         self.fmt = {
-            "ai": cfg.get_path("branding.ai_name", "CUSTODIAN"),
             "corp": cfg.get_path("branding.corp", ""),
             "unit": cfg.get_path("branding.unit_name", ""),
         }
@@ -152,7 +157,7 @@ class Voice:
             self.current = None
         if self.current is None and self.queue:
             trigger, v, _ = self.queue.popleft()
-            text = v.text.format(**self.fmt) if "{" in v.text else v.text
+            text = v.text.format_map(_Blank(self.fmt)) if "{" in v.text else v.text
             snd = self._sound(v.file)
             if snd is not None:
                 snd.set_volume(self.volume)

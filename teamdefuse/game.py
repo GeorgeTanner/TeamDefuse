@@ -308,7 +308,7 @@ class Game:
         if tier > self.tier:
             self.tier = tier
             self._say(f"instability_{tier}", "low")
-            self._log(f"{self.ann_name()} instability level {tier}")
+            self._log(f"AI instability level {tier}")
 
         # Timer warnings / zero
         if self.timer_enabled:
@@ -379,9 +379,6 @@ class Game:
                 self.ann.sfx("timer_beep_fast" if rem <= 10 else "timer_beep")
             else:                                  # the beep, then the same slightly lower
                 self.ann.sfx("timer_tick_2" if slot[1] % 2 else "timer_tick_1")
-
-    def ann_name(self) -> str:
-        return str(self.cfg.get_path("branding.ai_name", "AI"))
 
     # ======================================================================== hints
     def _tick_hints(self) -> None:

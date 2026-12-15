@@ -6,6 +6,7 @@ hear the pacing before real recordings exist. Existing files are never overwritt
 """
 from __future__ import annotations
 
+from collections import defaultdict
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ def main() -> int:
         return 1
     force = "--force" in sys.argv
     cfg = load_config()
-    fmt = {"ai": cfg.get_path("branding.ai_name"), "corp": cfg.get_path("branding.corp"),
+    fmt = {"corp": cfg.get_path("branding.corp"),
            "unit": cfg.get_path("branding.unit_name")}
     out_dir = ASSET_DIR / "voice"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -37,7 +38,7 @@ def main() -> int:
             path = out_dir / f
             if path.exists() and not (force and f in placeholders):
                 continue
-            text = v["text"].format(**fmt)
+            text = v["text"].format_map(defaultdict(str, fmt))
             # Slow, low, flat: a passable "ship computer" until the real voice is recorded.
             subprocess.run([exe, "-v", "en-gb", "-s", "135", "-p", "25", "-a", "160", "-w", str(path), text],
                            check=True)
