@@ -65,8 +65,10 @@ class Renderer:
         self._buffers = ("", "")
         self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 4.0)),
                             per_key=float(cfg.get_path("display.trace_per_key", 12.0)))
-        self._qr = None           # QR code for the password screen (native-size surface)
+        self._qr = None           # QR code for the password screen: module matrix
         self._qr_tried = False
+        self._qr_cache: dict = {}
+        self.qr_style = str(cfg.get_path("display.qr_style", "panel"))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -493,10 +495,9 @@ class Renderer:
         denied = now < entry.denied_until
         repeat = now < getattr(entry, "repeat_until", 0.0)
         self.box(surf, r, th.alert if denied else None, title=title)
-        qr = self._qr_surface()
-        if qr is not None:      # top right; everything else moves down to clear it
-            surf.blit(qr, qr.get_rect(topright=self.pt((r.right - 20, r.top + 18))))
-            top = r.top + 106
+        qr_bottom = self.draw_qr(surf, r)
+        if qr_bottom is not None:      # top right; everything else moves down to clear it
+            top = max(r.top + 106, qr_bottom - 44)
         else:
             top = r.top + (r.height - 190) // 2
         self.t(surf, entry.prompt, (r.left + 24, top), 30, th.fg)
@@ -516,30 +517,85 @@ class Renderer:
                face="timer")
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
+    QR_STYLES = ("panel", "framed", "inverse", "led", "dots")
 
-    def _qr_surface(self):
-        """assets/images/qr_social.png (one pixel per module, made by tools/make_qr.py),
-        drawn as dark squares on bright phosphor with a 2-module margin. Every module is
-        the same whole number of native pixels so phones read it cleanly."""
-        if self._qr_tried:
-            return self._qr
-        self._qr_tried = True
-        path = ASSET_DIR / "images" / "qr_social.png"
-        try:
-            src = pygame.image.load(str(path))
-        except (pygame.error, FileNotFoundError):
+    def _qr_matrix(self):
+        """assets/images/qr_social.png, one pixel per module (made by tools/make_qr.py)."""
+        if not self._qr_tried:
+            self._qr_tried = True
+            try:
+                src = pygame.image.load(str(ASSET_DIR / "images" / "qr_social.png"))
+            except (pygame.error, FileNotFoundError):
+                return None
+            n = src.get_width()
+            self._qr = [[src.get_at((x, y)).r < 128 for x in range(n)] for y in range(n)]
+        return self._qr
+
+    def _qr_surface(self, style: str):
+        """The code as a native-size surface. Every module is the same whole number of
+        native pixels so phones read it cleanly."""
+        key = ("qr", style)
+        if key in self._qr_cache:
+            return self._qr_cache[key]
+        mat = self._qr_matrix()
+        if mat is None:
             return None
-        n = src.get_width()
+        th, n = self.th, len(mat)
         m = max(2, int(round(self.QR_MODULE * self.s)))
         quiet = 2
-        surf = pygame.Surface(((n + 2 * quiet) * m, (n + 2 * quiet) * m))
-        surf.fill(self.th.hi)
-        for y in range(n):
-            for x in range(n):
-                if src.get_at((x, y)).r < 128:
-                    surf.fill(self.th.bg, ((x + quiet) * m, (y + quiet) * m, m, m))
-        self._qr = surf
+        size = (n + 2 * quiet) * m
+        surf = pygame.Surface((size, size))
+
+        def finder(x, y):     # the three big corner squares
+            return (x < 7 and y < 7) or (x >= n - 7 and y < 7) or (x < 7 and y >= n - 7)
+
+        if style in ("panel", "framed"):          # dark modules on a lit panel
+            surf.fill(th.hi if style == "panel" else th.fg)
+            for y in range(n):
+                for x in range(n):
+                    if mat[y][x]:
+                        surf.fill(th.bg, ((x + quiet) * m, (y + quiet) * m, m, m))
+        else:                                     # lit modules on the dark screen
+            surf.fill(th.panel)
+            for y in range(n):
+                for x in range(n):
+                    px, py = (x + quiet) * m, (y + quiet) * m
+                    if style == "inverse":
+                        if mat[y][x]:
+                            surf.fill(th.fg, (px, py, m, m))
+                    elif style == "led":          # dot-matrix: every cell lit or barely glowing
+                        unlit = tuple((a + b) // 2 for a, b in zip(th.panel, th.faint))
+                        g = max(1, m // 8)
+                        surf.fill(th.fg if mat[y][x] else unlit, (px, py, m - g, m - g))
+                    elif style == "dots":
+                        if mat[y][x]:
+                            if finder(x, y):
+                                surf.fill(th.fg, (px, py, m, m))
+                            else:
+                                pygame.draw.circle(surf, th.fg, (px + m // 2, py + m // 2), max(1, m * 9 // 20))
+        self._qr_cache[key] = surf
         return surf
+
+    def draw_qr(self, surf, r: pygame.Rect):
+        """QR code (teamdefuse.com/social) in the console's top-right corner. Returns its
+        bottom edge (layout units), or None when there is no code."""
+        style = self.qr_style if self.qr_style in self.QR_STYLES else "panel"
+        qr = self._qr_surface(style)
+        if qr is None:
+            return None
+        box = qr.get_rect(topright=self.pt((r.right - 20, r.top + 18)))
+        surf.blit(qr, box)
+        lb = self.L(box)
+        if style == "panel":
+            return lb.bottom
+        # framed: corner brackets like every other panel, and a caption underneath
+        frame = lb.inflate(8, 8)
+        self.box(surf, frame, fill=False)
+        if style in ("inverse", "led", "dots"):
+            self.outline(surf, self.th.dim, frame, 1)
+        self.t(surf, "SCAN // SOCIAL UPLINK", (frame.centerx, frame.bottom + 4), 13, self.th.dim, "midtop",
+               glow=False)
+        return frame.bottom + 20
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
         th = self.th
