@@ -12,7 +12,7 @@ theme      = "green"            # "green" or "amber" phosphor
 monochrome = true               # single-phosphor terminal: warnings shown bright, not red
 
 [display]
-qr_style       = "panel"        # password-screen QR: "panel" | "framed" | "inverse" | "led" | "dots"
+qr_style       = "dots"         # password-screen QR: "panel" | "framed" | "inverse" | "led" | "dots"
 fullscreen     = true
 width          = 0              # 0 = use the monitor's native size
 height         = 0

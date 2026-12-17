@@ -68,7 +68,7 @@ class Renderer:
         self._qr = None           # QR code for the password screen: module matrix
         self._qr_tried = False
         self._qr_cache: dict = {}
-        self.qr_style = str(cfg.get_path("display.qr_style", "panel"))
+        self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -579,7 +579,7 @@ class Renderer:
     def draw_qr(self, surf, r: pygame.Rect):
         """QR code (teamdefuse.com/social) in the console's top-right corner. Returns its
         bottom edge (layout units), or None when there is no code."""
-        style = self.qr_style if self.qr_style in self.QR_STYLES else "panel"
+        style = self.qr_style if self.qr_style in self.QR_STYLES else "dots"
         qr = self._qr_surface(style)
         if qr is None:
             return None
