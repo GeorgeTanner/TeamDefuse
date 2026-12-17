@@ -17,6 +17,7 @@ import random
 
 import pygame
 
+from ..config import ASSET_DIR
 from ..game import Game, ModState, Phase, SimonState
 from .codefeed import CodeFeed
 from .theme import BUTTON_COLOURS, Theme
@@ -64,6 +65,8 @@ class Renderer:
         self._buffers = ("", "")
         self.feed = CodeFeed(cps=float(cfg.get_path("display.trace_speed", 4.0)),
                             per_key=float(cfg.get_path("display.trace_per_key", 12.0)))
+        self._qr = None           # QR code for the password screen (native-size surface)
+        self._qr_tried = False
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -490,7 +493,12 @@ class Renderer:
         denied = now < entry.denied_until
         repeat = now < getattr(entry, "repeat_until", 0.0)
         self.box(surf, r, th.alert if denied else None, title=title)
-        top = r.top + (r.height - 190) // 2
+        qr = self._qr_surface()
+        if qr is not None:      # top right; everything else moves down to clear it
+            surf.blit(qr, qr.get_rect(topright=self.pt((r.right - 20, r.top + 18))))
+            top = r.top + 106
+        else:
+            top = r.top + (r.height - 190) // 2
         self.t(surf, entry.prompt, (r.left + 24, top), 30, th.fg)
         field = pygame.Rect(r.left + 24, top + 54, r.width - 48, 70)
         self.outline(surf, th.alert if denied else th.warn if repeat else th.dim, field, 2)
@@ -506,6 +514,32 @@ class Renderer:
             self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft", face="entry")
         self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
                face="timer")
+
+    QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
+
+    def _qr_surface(self):
+        """assets/images/qr_social.png (one pixel per module, made by tools/make_qr.py),
+        drawn as dark squares on bright phosphor with a 2-module margin. Every module is
+        the same whole number of native pixels so phones read it cleanly."""
+        if self._qr_tried:
+            return self._qr
+        self._qr_tried = True
+        path = ASSET_DIR / "images" / "qr_social.png"
+        try:
+            src = pygame.image.load(str(path))
+        except (pygame.error, FileNotFoundError):
+            return None
+        n = src.get_width()
+        m = max(2, int(round(self.QR_MODULE * self.s)))
+        quiet = 2
+        surf = pygame.Surface(((n + 2 * quiet) * m, (n + 2 * quiet) * m))
+        surf.fill(self.th.hi)
+        for y in range(n):
+            for x in range(n):
+                if src.get_at((x, y)).r < 128:
+                    surf.fill(self.th.bg, ((x + quiet) * m, (y + quiet) * m, m, m))
+        self._qr = surf
+        return surf
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
         th = self.th

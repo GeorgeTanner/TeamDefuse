@@ -70,6 +70,9 @@ python -m teamdefuse --sim --windowed --fast
    direct proportion to how fast the players type (`display.trace_per_key`), gliding
    smoothly between speeds; bigger moments (solves, cartridges) count as a flurry of keys.
    It is purely decorative
+   * **QR code:** the password screen shows a QR code (top right) for
+     `https://teamdefuse.com/social/`. To change the link, run
+     `python tools/make_qr.py <url>` (needs `pip install segno`, on a PC only).
    * **Password history:** every password submitted is logged. On the password keyboard,
      **Tab** shows / hides the list on the console, **Up/Down** switches between chronological
      (numbered, timestamped) and A-Z (each entry once, with how often it was tried), and

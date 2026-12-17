@@ -786,3 +786,10 @@ def test_captcha_and_password_never_interfere(rig):
     g.password_text("abc")                              # the keyboard never reaches the CAPTCHA
     g.history_key("toggle")
     assert g.captcha.selected == 0 and not g.history_open
+
+
+def test_social_qr_asset_present():
+    import pygame
+    from teamdefuse.config import ASSET_DIR
+    img = pygame.image.load(str(ASSET_DIR / "images" / "qr_social.png"))
+    assert img.get_width() == img.get_height() >= 21           # a real QR symbol, 1 px per module
