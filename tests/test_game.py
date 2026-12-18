@@ -475,15 +475,15 @@ def test_password_history_toggle_and_sort(rig):
         g.password_text(word)
         g.password_submit()
         rig.tick(2)
-    assert [e for _t, e in g.password_log] == ["zeta", "Alpha", "mike", "alpha"]
+    assert [e for _t, e, *_ in g.password_log] == ["zeta", "Alpha", "mike", "alpha"]
     g.history_key("toggle")                            # Tab: open history
     rig.tick(0.1)
     assert g.history_open and g.history_sort == "time"
-    assert [e for _l, e in g.password_history()] == ["zeta", "Alpha", "mike", "alpha"]
+    assert [e for _l, e, *_ in g.password_history()] == ["zeta", "Alpha", "mike", "alpha"]
     g.history_key("sort")                              # Up/Down: alphabetical
     rig.tick(0.1)
     assert g.history_sort == "alpha"
-    assert [e for _l, e in g.password_history()] == ["Alpha", "alpha", "mike", "zeta"]
+    assert [e for _l, e, *_ in g.password_history()] == ["Alpha", "alpha", "mike", "zeta"]
     g.history_key("sort")                              # and back to chronological
     rig.tick(0.1)
     assert g.history_sort == "time"
@@ -554,7 +554,7 @@ def test_repeated_wrong_password_is_not_counted(rig):
     assert g.password.attempts == 2
     assert g.password.denied_until <= g.now            # no ACCESS DENIED lockout
     assert g.now < g.password.repeat_until             # ALREADY ATTEMPTED shown instead
-    assert [e for _t, e in g.password_log] == ["Falcon", "Hammer"]
+    assert [e for _t, e, *_ in g.password_log] == ["Falcon", "Hammer"]
     rig.tick(1.1)
     g.password_text("falcon")                          # different case is a new entry
     g.password_submit()
@@ -574,7 +574,7 @@ def test_password_history_pages(rig):
     g.history_key("toggle")                            # open: chronological, latest page
     rig.tick(0.1)
     assert g.history_pages() == 2 and g.history_page == 1
-    assert [e for _l, e in g.history_page_rows()] == [f"w{i:02d}" for i in range(20, 25)]
+    assert [e for _l, e, *_ in g.history_page_rows()] == [f"w{i:02d}" for i in range(20, 25)]
     g.history_key("next")                              # Right: next page (wraps to 1)
     rig.tick(0.1)
     assert g.history_page == 0 and len(g.history_page_rows()) == 20
@@ -795,33 +795,39 @@ def test_social_qr_asset_present():
     assert img.get_width() == img.get_height() >= 21           # a real QR symbol, 1 px per module
 
 
-def _marks(guess, answer="ANFi3ld!9"):
-    from teamdefuse.puzzles import wordle
-    return "".join({"hit": "G", "near": "Y", "miss": "."}[m] for _c, m in wordle(guess, answer))
+def test_check_char():
+    from teamdefuse.puzzles import check_char
+    assert check_char("ANFIELD!9", "ANFi3ld!9", 0)
+    assert not check_char("ANFIELD!9", "ANFi3ld!9", 3)      # capitals count
+    assert not check_char("AN", "ANFi3ld!9", 4)             # past the end of the guess
 
 
-def test_wordle_marks():
-    assert _marks("ANFi3ld!9") == "GGGGGGGGG"
-    assert _marks("ANFIELD!9") == "GGG....GG"          # capitals count
-    assert _marks("9ANF") == "YYYY"
-    assert _marks("AAA") == "G.."                       # only one A in the answer
-    assert _marks("redwire") == "..Y.Y.."
-
-
-def test_secret_word_primes_clue_for_next_entry(rig):
+def test_secret_word_checks_one_character_of_next_entry(rig):
     g = rig.to_running()
+    assert g.password.secrets[:5] == ("boomer", "toned", "redwire", "swindon1969", "ice_cream")
     before = g.password.attempts
-    g.password_text("boomer"); g.password_submit()
-    assert g.password.clue_armed and g.password.clue is None
-    assert g.password.attempts == before and "boomer" not in g.password.tried
+    g.password_text("redwire"); g.password_submit()          # third word: character 3
+    assert g.password.clue_armed == 2 and g.password.clue is None
+    assert g.password.attempts == before and "redwire" not in g.password.tried
+    assert all(e != "redwire" for _t, e, _c in g.password_log)
     rig.tick(2)
     g.password_text("ANFIELD!9"); g.password_submit()
-    assert g.password.clue is not None and g.password.clue_showing(g.now)
-    assert not g.password.clue_armed
-    rig.tick(2)                                         # clue outlasts the denied lockout
+    assert g.password.clue == (2, True) and g.password.clue_showing(g.now)
+    assert g.password.clue_armed is None
+    assert g.password_log[-1][1:] == ("ANFIELD!9", (2, True))
+    rig.tick(2)                                              # check outlasts the denied lockout
     assert g.password.clue_showing(g.now)
-    g.password_text("x")                                # typing clears it
+    g.password_text("x")                                     # typing clears it
     assert g.password.clue is None
     g.password.buffer = ""
+    g.password_text("Wrong"); g.password_submit()            # only the next entry is checked
+    assert g.password.clue is None and g.password_log[-1][2] is None
+    rig.tick(2)
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    g.password_text("Wrong2"); g.password_submit()
+    assert g.password_log[-1][2] == (0, False)
+    g.history_sort = "time"
+    assert g.password_history()[-1][2] == [(0, False)]
+    rig.tick(2)
     g.password_text("ANFi3ld!9"); g.password_submit()
     assert g.password.solved

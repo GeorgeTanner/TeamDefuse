@@ -83,10 +83,15 @@ attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typi
 max_length      = 10              # characters that can be typed
 ignore_repeats  = true            # re-entering a wrong phrase already tried is not counted
                                   # (shows ALREADY ATTEMPTED; no lockout, no log entry)
-# Secret words (typed exactly, lower case): not counted as attempts. The NEXT entry is
-# then marked Wordle-style against the answer: right place / elsewhere / not in it.
-secrets         = ["boomer", "toned", "redwire", "swindon1969", "ice_cream"]
-clue_seconds    = 10              # the marked entry stays up this long, or until typing
+# Secret words (typed exactly, lower case): not counted as attempts. In order, word N
+# checks character N of the NEXT entry: that character is outlined, and filled green only
+# if it is right. The mark also stays on that entry in the password history.
+secrets         = ["boomer",       # character 1
+                   "toned",        # character 2
+                   "redwire",      # character 3
+                   "swindon1969",  # character 4
+                   "ice_cream"]    # character 5   (characters 6-9: no word yet)
+clue_seconds    = 10              # the checked entry stays up this long, or until typing
 
 [radio]
 # Decoded from the Morse transmissions; punched in on the numpad once the password is

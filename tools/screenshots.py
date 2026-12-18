@@ -48,8 +48,10 @@ def main() -> None:
     app.handle_event(pygame.event.Event(pygame.TEXTINPUT, text="9"))
     assert g.password.buffer == "Anf", "the radio keypad must not reach the password"
     g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
-    for w in ("Hammer", "anfield", "Bravo7", "Anfield!"):   # a few wrong guesses for the history
-        g.password_text(w); g.password_submit(); run(1.7)
+    # a few wrong guesses for the history; secret words check one character of the next one
+    for w in ("boomer", "Hammer", "anfield", "Bravo7", "redwire", "ANField!"):
+        run(0.6); g.password_text(w); g.password_submit(); run(1.1)
+    assert [c for *_x, c in g.password_log][-4:] == [(0, False), None, None, (2, True)]
     kb = lambda k: app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode="", mod=0))  # noqa: E731
     for i in range(4):
         hw.button(i)                                         # CAPTCHA buttons: nothing before the password
@@ -66,7 +68,7 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     g.password_text("toned"); g.password_submit(); run(0.5); shot("06f_secret_primed")     # secret word
-    run(1.2); g.password_text("ANFIELD!9"); g.password_submit(); run(0.5); shot("06g_wordle_clue")
+    run(1.2); g.password_text("ANFIELD!9"); g.password_submit(); run(0.5); shot("06g_checked_char")
     assert g.password.clue_showing(g.now)
     run(1.5); g.password_text("ANFi3ld!9"); g.password_submit(); run(1.4); shot("07_granted_typing")
     def press(k, text=""):                       # a real key through the app, as pygame sends it

@@ -11,24 +11,12 @@ def _norm(s: str) -> str:
     return "".join(c for c in s.upper() if c.isalnum())
 
 
-def wordle(guess: str, answer: str, case_sensitive: bool = True) -> list[tuple[str, str]]:
-    """Wordle-style marks for each character of guess: "hit" (right place), "near" (in the
-    answer, elsewhere) or "miss". Repeated characters are only marked as often as the
-    answer has them, like Wordle."""
-    g = guess if case_sensitive else guess.upper()
-    a = answer if case_sensitive else answer.upper()
-    marks = ["miss"] * len(g)
-    left: dict[str, int] = {}
-    for i, c in enumerate(a):
-        if i < len(g) and g[i] == c:
-            marks[i] = "hit"
-        else:
-            left[c] = left.get(c, 0) + 1
-    for i, c in enumerate(g):
-        if marks[i] != "hit" and left.get(c, 0) > 0:
-            marks[i] = "near"
-            left[c] -= 1
-    return list(zip(guess, marks))
+def check_char(guess: str, answer: str, pos: int, case_sensitive: bool = True) -> bool:
+    """Is character pos (0-based) of guess the same as the answer's?"""
+    if pos >= len(guess) or pos >= len(answer):
+        return False
+    g, a = guess[pos], answer[pos]
+    return g == a if case_sensitive else g.upper() == a.upper()
 
 
 @dataclass
@@ -44,7 +32,7 @@ class CodeEntry:
     max_length: int = 24
     lockout: float = 1.5
     ignore_repeats: bool = False     # a wrong entry tried before is not counted again
-    secrets: frozenset = frozenset() # typed exactly: the NEXT entry gets a Wordle clue
+    secrets: tuple = ()              # typed exactly: word N checks character N of the NEXT entry
     clue_seconds: float = 10.0
 
     buffer: str = ""
@@ -54,10 +42,11 @@ class CodeEntry:
     last_attempt: str = ""
     tried: set = field(default_factory=set)
     repeat_until: float = 0.0        # "ALREADY ATTEMPTED" shown until then
-    clue_armed: bool = False         # a secret was entered: the next entry gets a clue
+    clue_armed: int | None = None    # a secret was entered: this character (0-based) of the next entry is checked
     secret_until: float = 0.0        # "ANALYSIS PRIMED" shown until then
-    clue: list | None = None         # [(char, "hit"|"near"|"miss")] for the last entry
-    clue_until: float = 0.0          # shown until then, or until typing starts
+    clue: tuple | None = None        # (pos, correct) for the last entry
+    clue_until: float = 0.0          # the checked entry is shown until then, or until typing starts
+    last_check: tuple | None = None  # (pos, correct) of the last counted attempt, for the log
 
     @classmethod
     def password(cls, cfg) -> "CodeEntry":
@@ -73,7 +62,7 @@ class CodeEntry:
             lockout=float(cfg.get_path("password.attempt_lockout", 1.5)),
             case_sensitive=bool(cfg.get_path("password.case_sensitive", True)),
             ignore_repeats=bool(cfg.get_path("password.ignore_repeats", True)),
-            secrets=frozenset(str(w) for w in (cfg.get_path("password.secrets", []) or [])),
+            secrets=tuple(str(w) for w in (cfg.get_path("password.secrets", []) or [])),
             clue_seconds=float(cfg.get_path("password.clue_seconds", 10)),
         )
 
@@ -119,21 +108,24 @@ class CodeEntry:
 
     def submit(self, now: float) -> bool | str | None:
         """True = granted, False = denied, "repeat" = a wrong entry already tried (not
-        counted), "secret" = a secret word (not counted; the next entry gets a Wordle clue),
+        counted), "secret" = a secret word (not counted; one character of the next entry is checked),
         None = nothing to submit / locked out."""
         if not self.accepting(now) or not self.buffer.strip():
             return None
         self.clue = None
-        if self.buffer.strip() in self.secrets and not self.matches(self.buffer):
+        self.last_check = None
+        word = self.buffer.strip()
+        if word in self.secrets and not self.matches(self.buffer):
             self.last_attempt = self.buffer
             self.buffer = ""
-            self.clue_armed = True
+            self.clue_armed = self.secrets.index(word)
             self.secret_until = now + 1.5
             return "secret"
-        if self.clue_armed and not self.matches(self.buffer):
-            self.clue_armed = False
-            self.clue = wordle(self.buffer.strip(), self.answer.strip(), self.case_sensitive)
+        if self.clue_armed is not None and not self.matches(self.buffer):
+            pos, self.clue_armed = self.clue_armed, None
+            self.clue = (pos, check_char(word, self.answer.strip(), pos, self.case_sensitive))
             self.clue_until = now + self.clue_seconds
+            self.last_check = self.clue
         if self.ignore_repeats and not self.matches(self.buffer) and self.key(self.buffer) in self.tried:
             # Already tried: not counted, not logged, no "ACCESS DENIED" lockout.
             self.last_attempt = self.buffer
@@ -144,7 +136,7 @@ class CodeEntry:
         self.last_attempt = self.buffer
         if self.matches(self.buffer):
             self.solved = True
-            self.clue_armed = False
+            self.clue_armed = None
             return True
         self.tried.add(self.key(self.buffer))
         self.buffer = ""

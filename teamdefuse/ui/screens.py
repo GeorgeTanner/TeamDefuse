@@ -503,8 +503,9 @@ class Renderer:
         self.t(surf, entry.prompt, (r.left + 24, top), 30, th.fg)
         field = pygame.Rect(r.left + 24, top + 54, r.width - 48, 70)
         self.outline(surf, th.alert if denied else th.warn if repeat else th.dim, field, 2)
-        if entry.clue_showing(now):           # after a secret word: Wordle-style marks
-            self.draw_clue(surf, field, entry.clue)
+        if entry.clue_showing(now):           # after a secret word: the checked character
+            self.draw_marked(surf, entry.last_attempt.strip(), (field.left + 16, field.centery), 50, th.hi,
+                             [entry.clue])
         elif now < getattr(entry, "secret_until", 0.0):
             msg = "ANALYSIS PRIMED"
             self.t(surf, msg, field.center, 30, th.hi, "center", face="timer")
@@ -518,38 +519,34 @@ class Renderer:
         else:
             s = entry.buffer + ("_" if self.blink(now, 2) else " ")
             self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft", face="entry")
-        if entry.clue_showing(now):           # legend instead of the attempt count
-            x, y = r.left + 24, top + 158
-            for state, label in (("hit", "RIGHT PLACE"), ("near", "WRONG PLACE"), ("miss", "NOT PRESENT")):
-                self._clue_tile(surf, pygame.Rect(x, y, 14, 14), state)
-                x = self.t(surf, label, (x + 20, y), 14, th.dim, glow=False, face="timer").right + 22
-        else:
-            self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
-                   face="timer")
+        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
+               face="timer")
 
-    def _clue_tile(self, surf, rect, state: str):
+    def draw_marked(self, surf, text: str, pos, size: int, colour, checks, anchor: str = "midleft",
+                    face: str = "entry"):
+        """text drawn exactly as self.t would, plus each (index, correct) in checks: an
+        outline round that character, filled green when it is right. An index past the end
+        of the text gets an empty outlined box where that character would go."""
         th = self.th
-        if state == "hit":
-            self.fill(surf, th.fg, rect)
-        elif state == "near":
-            self.fill(surf, th.warn, rect)
-        else:
-            self.fill(surf, th.panel, rect)
-            self.outline(surf, th.faint, rect, 1)
-        return th.bg if state in ("hit", "near") else th.dim
-
-    def draw_clue(self, surf, field: pygame.Rect, clue):
-        """One tile per character of the entry, coloured like Wordle."""
-        n = max(1, len(clue))
-        gap = 6
-        tile = min(52, (field.width - 24 - gap * (n - 1)) // n)
-        x = field.left + 12
-        y = field.centery - tile // 2
-        for ch, state in clue:
-            rect = pygame.Rect(x, y, tile, tile)
-            colour = self._clue_tile(surf, rect, state)
-            self.t(surf, ch, rect.center, int(tile * 0.62), colour, "center", glow=False, face="entry")
-            x += tile + gap
+        img = th.text(text or " ", size, colour, True, face)
+        r = self.L(img.get_rect(**{anchor: self.pt(pos)}))
+        o = max(1, round(th.scale * 0.6)) / th.scale if (th.glow > 0 and text.strip()) else 0
+        left, top, h = r.left + o, r.top + o, r.height - 2 * o
+        cell = th.width("M", size, face)                 # monospace
+        pad = max(3, size // 10)
+        boxes = []
+        for i, ok in checks:
+            x0 = left + sum(th.width(c, size, face) for c in text[:i]) + cell * max(0, i - len(text))
+            cw = th.width(text[i], size, face) if i < len(text) else cell
+            box = pygame.Rect(round(x0 - pad), round(top), round(cw + 2 * pad), round(h))
+            if ok:
+                self.fill(surf, th.fg, box)
+            boxes.append((box, i, ok, x0))
+        self.t(surf, text, pos, size, colour, anchor, face=face)
+        for box, i, ok, x0 in boxes:
+            if ok:                                       # dark letter on the green
+                self.t(surf, text[i], (x0, top), size, th.bg, "topleft", glow=False, face=face)
+            self.outline(surf, th.hi, box, 2)
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
     QR_STYLES = ("panel", "framed", "inverse", "led", "dots")
@@ -686,13 +683,14 @@ class Renderer:
             self.t(surf, "NO ENTRIES LOGGED", (r.centerx, (top + bottom) // 2), 30, th.dim, "center")
         else:
             col_w = (r.width - 48) // 2
-            label_w = max(self.th.width(left, size) for left, _e in rows) if any(l for l, _e in rows) else 0
-            for i, (left, entry) in enumerate(rows):
+            label_w = max(self.th.width(left, size) for left, _e, _c in rows) if any(l for l, _e, _c in rows) else 0
+            for i, (left, entry, checks) in enumerate(rows):
                 x = r.left + 24 + (i // per_col) * (col_w + 12)
                 y = top + (i % per_col) * pitch
                 if left:
                     self.t(surf, left, (x, y), size, th.dim, glow=False)
-                self.t(surf, entry, (x + (label_w + 14 if label_w else 0), y), size, th.hi, face="entry")
+                ex = x + (label_w + 14 if label_w else 0)
+                self.draw_marked(surf, entry, (ex, y), size, th.hi, checks, "topleft")
             if len(rows) > per_col:   # rule between the columns
                 cx = r.left + 24 + col_w + 2
                 self.line(surf, th.faint, (cx, top), (cx, top + per_col * pitch - 6), 1)

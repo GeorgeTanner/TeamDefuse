@@ -73,11 +73,12 @@ python -m teamdefuse --sim --windowed --fast
    * **QR code:** the password screen shows a QR code (top right) for
      `https://teamdefuse.com/social/`. To change the link, run
      `python tools/make_qr.py <url>` (needs `pip install segno`, on a PC only).
-   * **Secret words** (`password.secrets`: boomer, toned, redwire, swindon1969, ice_cream,
-     typed exactly in lower case) aren't counted as attempts. The screen shows "ANALYSIS
-     PRIMED", and the **next** entry is marked Wordle-style against the password: green =
-     right character in the right place, amber = in the password but elsewhere, dark = not
-     in it (capitals count). The marks stay up for `password.clue_seconds` or until typing.
+   * **Secret words** (`password.secrets`, typed exactly in lower case) aren't counted as
+     attempts. The screen shows "ANALYSIS PRIMED", and one character of the **next** entry
+     is checked: the Nth word in the list checks character N. That character gets an
+     outline, filled green only if it's right (capitals count). It stays up for
+     `password.clue_seconds` or until typing, and the mark stays on that entry in the
+     password history.
    * **Password history:** every password submitted is logged. On the password keyboard,
      **Tab** shows / hides the list on the console, **Up/Down** switches between chronological
      (numbered, timestamped) and A-Z (each entry once, with how often it was tried), and

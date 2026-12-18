@@ -176,7 +176,9 @@ class Game:
         self.password = CodeEntry.password(self.cfg)
         self.radio = CodeEntry.radio(self.cfg)
         self.radio_check_at: float | None = None   # safe-style: all digits in -> check shortly
-        self.password_log: list[tuple[float, str]] = []   # every password submitted (game time, text)
+        # every password submitted: (game time, text, check) - check is (pos, correct) when a
+        # secret word had one character checked, else None
+        self.password_log: list[tuple[float, str, tuple | None]] = []
         self.history_open = False           # console shows the password history instead
         self.history_sort = "time"          # "time" (chronological) | "alpha" (alphabetical)
         self.history_page = 0               # which page of HISTORY_PER_PAGE entries is shown
@@ -878,24 +880,25 @@ class Game:
             return
         self.history_open = False
         res = self.password.submit(self.now)
-        if res == "secret":              # not an attempt; the next entry gets a Wordle clue
+        if res == "secret":              # not an attempt; one character of the next entry is checked
             self.ann.sfx("progress")
             self._emit("secret", attempt=self.password.last_attempt)
             self._log("Password analysis primed")
             self._say("password_secret", "low")
             return
         if self.password.clue is not None:
-            self._emit("clue", attempt=self.password.last_attempt)
+            self._emit("clue", attempt=self.password.last_attempt, pos=self.password.clue[0],
+                       correct=self.password.clue[1])
         if res == "repeat":
             self.ann.sfx("blip")
             self._emit("repeat", attempt=self.password.last_attempt)
             return
         if res is not None:
-            self.password_log.append((self.t, self.password.last_attempt))
+            self.password_log.append((self.t, self.password.last_attempt, self.password.last_check))
         if res is True:
             self._module_solved("PASSWORD")
         elif res is False:
-            # with a clue up, the coloured tiles are the feedback: no banner over them
+            # with a checked character up, that is the feedback: no banner over it
             self._denied(self.password, "ACCESS DENIED", "password_wrong",
                          flash=self.password.clue is None)
 
@@ -937,24 +940,28 @@ class Game:
         # Chronological opens on the latest entries; A-Z at the start of the alphabet.
         self.history_page = self.history_pages() - 1 if self.history_sort == "time" else 0
 
-    def history_page_rows(self) -> list[tuple[str, str]]:
+    def history_page_rows(self) -> list[tuple[str, str, list]]:
         rows = self.password_history()
         self.history_page = min(self.history_page, self.history_pages() - 1)
         start = self.history_page * self.HISTORY_PER_PAGE
         return rows[start:start + self.HISTORY_PER_PAGE]
 
-    def password_history(self) -> list[tuple[str, str]]:
-        """Rows for the history view as (left, entry).
+    def password_history(self) -> list[tuple[str, str, list]]:
+        """Rows for the history view as (left, entry, checks): checks are the (pos, correct)
+        characters checked by secret words, drawn outlined (green when right).
         Chronological: every attempt in order, "#03 02:14". Alphabetical: each distinct
         entry once (case-insensitive order), with how many times it was tried."""
         if self.history_sort == "alpha":
             counts: dict[str, int] = {}
-            for _t, text in self.password_log:
+            checks: dict[str, list] = {}
+            for _t, text, check in self.password_log:
                 counts[text] = counts.get(text, 0) + 1
+                if check is not None and check not in checks.setdefault(text, []):
+                    checks[text].append(check)
             rows = sorted(counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
-            return [(f"x{n}" if n > 1 else "", text) for text, n in rows]
-        return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text)
-                for i, (t, text) in enumerate(self.password_log)]
+            return [(f"x{n}" if n > 1 else "", text, checks.get(text, [])) for text, n in rows]
+        return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text, [check] if check else [])
+                for i, (t, text, check) in enumerate(self.password_log)]
 
     # ------------------------------------------------- radio passcode (seven-segment)
     # Entered on the Pico keypad like a safe: digits fill the display, and once all of them are
@@ -1139,9 +1146,10 @@ class Game:
         self.tier = sum(1 for x in self.tiers if self.t >= x)
         self.warned = set(snap.get("warned", []))
         self.events = [LogEntry(t, txt) for t, txt in snap.get("events", [])]
-        self.password_log = [(float(t), str(txt)) for t, txt in snap.get("password_log", [])]
+        self.password_log = [(float(e[0]), str(e[1]), tuple(e[2]) if len(e) > 2 and e[2] else None)
+                             for e in snap.get("password_log", [])]
         self.password.attempts = len(self.password_log)
-        self.password.tried = {self.password.key(txt) for _t, txt in self.password_log}
+        self.password.tried = {self.password.key(txt) for _t, txt, _c in self.password_log}
         for n, d in snap["modules"].items():
             if n in self.modules:
                 m = self.modules[n]
