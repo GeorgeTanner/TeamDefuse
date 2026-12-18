@@ -65,7 +65,10 @@ def main() -> None:
     assert not app.fac.open
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
-    run(1.5); g.password_text("Anfi3ld!"); g.password_submit(); run(1.4); shot("07_granted_typing")
+    g.password_text("toned"); g.password_submit(); run(0.5); shot("06f_secret_primed")     # secret word
+    run(1.2); g.password_text("ANFIELD!9"); g.password_submit(); run(0.5); shot("06g_wordle_clue")
+    assert g.password.clue_showing(g.now)
+    run(1.5); g.password_text("ANFi3ld!9"); g.password_submit(); run(1.4); shot("07_granted_typing")
     def press(k, text=""):                       # a real key through the app, as pygame sends it
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=text, mod=0))
         if text:

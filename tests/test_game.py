@@ -793,3 +793,35 @@ def test_social_qr_asset_present():
     from teamdefuse.config import ASSET_DIR
     img = pygame.image.load(str(ASSET_DIR / "images" / "qr_social.png"))
     assert img.get_width() == img.get_height() >= 21           # a real QR symbol, 1 px per module
+
+
+def _marks(guess, answer="ANFi3ld!9"):
+    from teamdefuse.puzzles import wordle
+    return "".join({"hit": "G", "near": "Y", "miss": "."}[m] for _c, m in wordle(guess, answer))
+
+
+def test_wordle_marks():
+    assert _marks("ANFi3ld!9") == "GGGGGGGGG"
+    assert _marks("ANFIELD!9") == "GGG....GG"          # capitals count
+    assert _marks("9ANF") == "YYYY"
+    assert _marks("AAA") == "G.."                       # only one A in the answer
+    assert _marks("redwire") == "..Y.Y.."
+
+
+def test_secret_word_primes_clue_for_next_entry(rig):
+    g = rig.to_running()
+    before = g.password.attempts
+    g.password_text("boomer"); g.password_submit()
+    assert g.password.clue_armed and g.password.clue is None
+    assert g.password.attempts == before and "boomer" not in g.password.tried
+    rig.tick(2)
+    g.password_text("ANFIELD!9"); g.password_submit()
+    assert g.password.clue is not None and g.password.clue_showing(g.now)
+    assert not g.password.clue_armed
+    rig.tick(2)                                         # clue outlasts the denied lockout
+    assert g.password.clue_showing(g.now)
+    g.password_text("x")                                # typing clears it
+    assert g.password.clue is None
+    g.password.buffer = ""
+    g.password_text("ANFi3ld!9"); g.password_submit()
+    assert g.password.solved

@@ -22,6 +22,12 @@ variants = [
   { file = "intro_2.wav", text = "Attention. The device before you has entered terminal arming sequence. Company policy requires that you attempt to disarm it. Your performance is being recorded for review. Start at the access terminal." },
 ]
 
+[lines.password_secret]
+priority = "low"
+variants = [
+  { file = "password_secret_1.wav", text = "Diagnostic override accepted. Your next entry will be analysed." },
+]
+
 [lines.password_wrong]
 priority = "low"
 variants = [

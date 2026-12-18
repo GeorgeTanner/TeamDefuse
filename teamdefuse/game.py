@@ -878,6 +878,14 @@ class Game:
             return
         self.history_open = False
         res = self.password.submit(self.now)
+        if res == "secret":              # not an attempt; the next entry gets a Wordle clue
+            self.ann.sfx("progress")
+            self._emit("secret", attempt=self.password.last_attempt)
+            self._log("Password analysis primed")
+            self._say("password_secret", "low")
+            return
+        if self.password.clue is not None:
+            self._emit("clue", attempt=self.password.last_attempt)
         if res == "repeat":
             self.ann.sfx("blip")
             self._emit("repeat", attempt=self.password.last_attempt)
@@ -887,7 +895,9 @@ class Game:
         if res is True:
             self._module_solved("PASSWORD")
         elif res is False:
-            self._denied(self.password, "ACCESS DENIED", "password_wrong")
+            # with a clue up, the coloured tiles are the feedback: no banner over them
+            self._denied(self.password, "ACCESS DENIED", "password_wrong",
+                         flash=self.password.clue is None)
 
     # ---------------------------------------------------------- password history
     HISTORY_PER_PAGE = 20                   # two columns of ten

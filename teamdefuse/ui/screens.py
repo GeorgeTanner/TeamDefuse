@@ -41,7 +41,7 @@ INTRO_LINES = [
 # events from the game -> operator mood (seconds it lasts)
 # how many lines of trace each event types (purely decorative code)
 # how much each event speeds up the (purely decorative) trace typing; it eases back down
-ENERGY = {"key": 0.2, "repeat": 0.3, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
+ENERGY = {"secret": 1.0, "clue": 1.0, "key": 0.2, "repeat": 0.3, "history": 0.4, "solved": 2.0, "cartridge": 1.2, "denied": 0.8, "strike": 0.9, "captcha": 0.6,
           "progress": 0.3, "dnp": 0.8, "simon_start": 1.8, "simon_end": 1.0, "finale": 2.0,
           "activated": 0.5, "time": 0.3, "start": 1.0, "end": 2.0, "resumed": 0.6}
 
@@ -503,7 +503,12 @@ class Renderer:
         self.t(surf, entry.prompt, (r.left + 24, top), 30, th.fg)
         field = pygame.Rect(r.left + 24, top + 54, r.width - 48, 70)
         self.outline(surf, th.alert if denied else th.warn if repeat else th.dim, field, 2)
-        if denied:
+        if entry.clue_showing(now):           # after a secret word: Wordle-style marks
+            self.draw_clue(surf, field, entry.clue)
+        elif now < getattr(entry, "secret_until", 0.0):
+            msg = "ANALYSIS PRIMED"
+            self.t(surf, msg, field.center, 30, th.hi, "center", face="timer")
+        elif denied:
             if self.blink(now, 3):
                 self.t(surf, denied_text, field.center, 50, th.alert, "center")
         elif repeat:
@@ -513,8 +518,38 @@ class Renderer:
         else:
             s = entry.buffer + ("_" if self.blink(now, 2) else " ")
             self.t(surf, s, (field.left + 16, field.centery), 50, th.hi, "midleft", face="entry")
-        self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
-               face="timer")
+        if entry.clue_showing(now):           # legend instead of the attempt count
+            x, y = r.left + 24, top + 158
+            for state, label in (("hit", "RIGHT PLACE"), ("near", "WRONG PLACE"), ("miss", "NOT PRESENT")):
+                self._clue_tile(surf, pygame.Rect(x, y, 14, 14), state)
+                x = self.t(surf, label, (x + 20, y), 14, th.dim, glow=False, face="timer").right + 22
+        else:
+            self.t(surf, f"ATTEMPTS LOGGED: {entry.attempts}", (r.left + 24, top + 160), 14, th.dim, glow=False,
+                   face="timer")
+
+    def _clue_tile(self, surf, rect, state: str):
+        th = self.th
+        if state == "hit":
+            self.fill(surf, th.fg, rect)
+        elif state == "near":
+            self.fill(surf, th.warn, rect)
+        else:
+            self.fill(surf, th.panel, rect)
+            self.outline(surf, th.faint, rect, 1)
+        return th.bg if state in ("hit", "near") else th.dim
+
+    def draw_clue(self, surf, field: pygame.Rect, clue):
+        """One tile per character of the entry, coloured like Wordle."""
+        n = max(1, len(clue))
+        gap = 6
+        tile = min(52, (field.width - 24 - gap * (n - 1)) // n)
+        x = field.left + 12
+        y = field.centery - tile // 2
+        for ch, state in clue:
+            rect = pygame.Rect(x, y, tile, tile)
+            colour = self._clue_tile(surf, rect, state)
+            self.t(surf, ch, rect.center, int(tile * 0.62), colour, "center", glow=False, face="entry")
+            x += tile + gap
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
     QR_STYLES = ("panel", "framed", "inverse", "led", "dots")

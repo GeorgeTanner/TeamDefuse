@@ -75,7 +75,7 @@ cooldown = 60                   # minimum gap between any two hints
 [password]
 # Everything needed to work out the password is in the operator manual; the screen only
 # shows what was typed. Difficulty is set by the manual's clues, not by on-screen help.
-answer          = "Anfi3ld!"       # any characters: letters, digits, symbols
+answer          = "ANFi3ld!9"      # any characters: letters, digits, symbols
 case_sensitive  = true          # typed text shows exactly as entered; must match exactly
                                 # (false: case, spaces and punctuation are ignored)
 prompt          = "ENTER OVERRIDE PHRASE"
@@ -83,6 +83,10 @@ attempt_lockout = 1.5           # seconds the "ACCESS DENIED" screen blocks typi
 max_length      = 10              # characters that can be typed
 ignore_repeats  = true            # re-entering a wrong phrase already tried is not counted
                                   # (shows ALREADY ATTEMPTED; no lockout, no log entry)
+# Secret words (typed exactly, lower case): not counted as attempts. The NEXT entry is
+# then marked Wordle-style against the answer: right place / elsewhere / not in it.
+secrets         = ["boomer", "toned", "redwire", "swindon1969", "ice_cream"]
+clue_seconds    = 10              # the marked entry stays up this long, or until typing
 
 [radio]
 # Decoded from the Morse transmissions; punched in on the numpad once the password is

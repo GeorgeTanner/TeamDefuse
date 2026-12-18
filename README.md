@@ -27,7 +27,7 @@ python -m teamdefuse --sim --windowed --fast
   `L` solves the Lightboard, `K` turns the CAPTCHA key, `1`–`4` press the CAPTCHA
   buttons, `C` inserts a cartridge, `D` presses DO NOT PUSH, `S` solves Simon, `W` solves the
   finale, `5`–`9` unplug or replug a board (`9` = radio keypad).
-* Type the password on the keyboard (default `Anfi3ld!`, case-sensitive, any characters) and press Enter. The radio passcode
+* Type the password on the keyboard (default `ANFi3ld!9`, case-sensitive, any characters) and press Enter. The radio passcode
   (default `35711`) can't be typed on the keyboard: in the game it comes only from the Pico
   keypad. In the simulator, the keyboard's **numpad** stands in for that keypad (digits, Enter,
   `.` = DEL, `*` = DEL held, i.e. clear), and it never types into the password. The code shows
@@ -73,6 +73,11 @@ python -m teamdefuse --sim --windowed --fast
    * **QR code:** the password screen shows a QR code (top right) for
      `https://teamdefuse.com/social/`. To change the link, run
      `python tools/make_qr.py <url>` (needs `pip install segno`, on a PC only).
+   * **Secret words** (`password.secrets`: boomer, toned, redwire, swindon1969, ice_cream,
+     typed exactly in lower case) aren't counted as attempts. The screen shows "ANALYSIS
+     PRIMED", and the **next** entry is marked Wordle-style against the password: green =
+     right character in the right place, amber = in the password but elsewhere, dark = not
+     in it (capitals count). The marks stay up for `password.clue_seconds` or until typing.
    * **Password history:** every password submitted is logged. On the password keyboard,
      **Tab** shows / hides the list on the console, **Up/Down** switches between chronological
      (numbered, timestamped) and A-Z (each entry once, with how often it was tried), and
