@@ -524,29 +524,58 @@ class Renderer:
 
     def draw_marked(self, surf, text: str, pos, size: int, colour, checks, anchor: str = "midleft",
                     face: str = "entry"):
-        """text drawn exactly as self.t would, plus each (index, correct) in checks: an
-        outline round that character, filled green when it is right. An index past the end
-        of the text gets an empty outlined box where that character would go."""
+        """text drawn like self.t, plus each (index, correct) in checks: that character is
+        spaced out from its neighbours and outlined, filled green when it is right. An index
+        past the end of the text gets an empty outlined box where that character would go."""
+        if not checks:
+            self.t(surf, text, pos, size, colour, anchor, face=face)
+            return
         th = self.th
-        img = th.text(text or " ", size, colour, True, face)
-        r = self.L(img.get_rect(**{anchor: self.pt(pos)}))
-        o = max(1, round(th.scale * 0.6)) / th.scale if (th.glow > 0 and text.strip()) else 0
-        left, top, h = r.left + o, r.top + o, r.height - 2 * o
+        marks = {i: ok for i, ok in checks}
         cell = th.width("M", size, face)                 # monospace
-        pad = max(3, size // 10)
-        boxes = []
-        for i, ok in checks:
-            x0 = left + sum(th.width(c, size, face) for c in text[:i]) + cell * max(0, i - len(text))
-            cw = th.width(text[i], size, face) if i < len(text) else cell
-            box = pygame.Rect(round(x0 - pad), round(top), round(cw + 2 * pad), round(h))
-            if ok:
+        pad = max(3, size // 10)                         # letter to outline
+        gap = max(3, size // 8)                          # outline to the next letter
+        n = max(len(text), max(marks) + 1)
+        width = sum(th.width(c, size, face) for c in text) + cell * (n - len(text)) \
+            + len(marks) * 2 * (pad + gap)
+        img = th.text(text or " ", size, colour, True, face)
+        whole = self.L(img.get_rect(**{anchor: self.pt(pos)}))
+        o = max(1, round(th.scale * 0.6)) / th.scale if th.glow > 0 else 0
+        top, h = whole.top + o, whole.height - 2 * o
+        if anchor.endswith("right"):                     # keep the anchor where it was
+            x = whole.right - o - width
+        elif anchor in ("center", "midtop", "midbottom"):
+            x = whole.centerx - width / 2
+        else:
+            x = whole.left + o
+        run_start, run = x, ""
+
+        def flush():
+            if run:
+                self.t(surf, run, (run_start - o, top - o), size, colour, "topleft", face=face)
+
+        for i in range(n):
+            ch = text[i] if i < len(text) else ""
+            cw = th.width(ch, size, face) if ch else cell
+            if i not in marks:
+                if not run:
+                    run_start = x
+                run += ch
+                x += cw
+                continue
+            flush(); run = ""
+            x += gap
+            box = pygame.Rect(round(x), round(top), round(cw + 2 * pad), round(h))
+            if marks[i]:
                 self.fill(surf, th.fg, box)
-            boxes.append((box, i, ok, x0))
-        self.t(surf, text, pos, size, colour, anchor, face=face)
-        for box, i, ok, x0 in boxes:
-            if ok:                                       # dark letter on the green
-                self.t(surf, text[i], (x0, top), size, th.bg, "topleft", glow=False, face=face)
+            if ch:
+                if marks[i]:                             # dark letter on the green
+                    self.t(surf, ch, (x + pad, top), size, th.bg, "topleft", glow=False, face=face)
+                else:
+                    self.t(surf, ch, (x + pad - o, top - o), size, colour, "topleft", face=face)
             self.outline(surf, th.hi, box, 2)
+            x += cw + 2 * pad + gap
+        flush()
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
     QR_STYLES = ("panel", "framed", "inverse", "led", "dots")

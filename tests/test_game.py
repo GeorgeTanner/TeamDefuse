@@ -804,7 +804,7 @@ def test_check_char():
 
 def test_secret_word_checks_one_character_of_next_entry(rig):
     g = rig.to_running()
-    assert g.password.secrets[:5] == ("boomer", "toned", "redwire", "swindon1969", "ice_cream")
+    assert g.password.secrets == ("boomer", "toned", "redwire", "swindon69", "ice_cream", "sugababes", "katy_perry", "johnson", "r2d2")
     before = g.password.attempts
     g.password_text("redwire"); g.password_submit()          # third word: character 3
     assert g.password.clue_armed == 2 and g.password.clue is None
@@ -831,3 +831,9 @@ def test_secret_word_checks_one_character_of_next_entry(rig):
     rig.tick(2)
     g.password_text("ANFi3ld!9"); g.password_submit()
     assert g.password.solved
+
+
+def test_secret_words_fit_the_password_field(rig):
+    g = rig.to_running()
+    assert len(g.password.secrets) == len(g.password.answer)       # one word per character
+    assert all(len(w) <= g.password.max_length for w in g.password.secrets)

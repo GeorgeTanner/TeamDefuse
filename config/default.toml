@@ -89,8 +89,12 @@ ignore_repeats  = true            # re-entering a wrong phrase already tried is 
 secrets         = ["boomer",       # character 1
                    "toned",        # character 2
                    "redwire",      # character 3
-                   "swindon1969",  # character 4
-                   "ice_cream"]    # character 5   (characters 6-9: no word yet)
+                   "swindon69",    # character 4
+                   "ice_cream",    # character 5
+                   "sugababes",    # character 6
+                   "katy_perry",   # character 7
+                   "johnson",      # character 8
+                   "r2d2"]         # character 9
 clue_seconds    = 10              # the checked entry stays up this long, or until typing
 
 [radio]
