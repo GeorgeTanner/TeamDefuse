@@ -69,6 +69,7 @@ class Renderer:
         self._qr_tried = False
         self._qr_cache: dict = {}
         self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
+        self.wrong_style = str(cfg.get_path("password.wrong_style", "cross"))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -569,21 +570,47 @@ class Renderer:
             flush(); run = ""
             x += gap
             box = pygame.Rect(round(x), round(top), round(cw + 2 * pad), round(h))
-            filled = i not in blink_off
-            if filled:                                   # green; a wrong one is crossed out
-                self.fill(surf, th.fg, box)
-            if ch:
-                if filled:                               # dark letter on the fill
-                    self.t(surf, ch, (x + pad, top), size, th.bg, "topleft", glow=False, face=face)
-                else:
-                    self.t(surf, ch, (x + pad - o, top - o), size, colour, "topleft", face=face)
-            if filled and not marks[i]:                  # cross over the wrong one
-                inset, lw = 3, max(1.0, size / 24)
-                self.line(surf, th.bg, (box.left + inset, box.top + inset), (box.right - inset, box.bottom - inset), lw)
-                self.line(surf, th.bg, (box.right - inset, box.top + inset), (box.left + inset, box.bottom - inset), lw)
-            self.outline(surf, th.hi, box, 2)
+            lit = i not in blink_off
+            if marks[i]:
+                self._mark_right(surf, box, ch, x + pad, top, o, size, colour, face, lit)
+            else:
+                self._mark_wrong(surf, box, ch, x + pad, top, o, size, colour, face, lit)
             x += cw + 2 * pad + gap
         flush()
+
+    WRONG_STYLES = ("cross", "slash", "strike", "ghost")
+
+    def _mark_right(self, surf, box, ch, x, top, o, size, colour, face, lit):
+        """Right: green fill, dark letter."""
+        th = self.th
+        if lit:
+            self.fill(surf, th.fg, box)
+            if ch:
+                self.t(surf, ch, (x, top), size, th.bg, "topleft", glow=False, face=face)
+        elif ch:
+            self.t(surf, ch, (x - o, top - o), size, colour, "topleft", face=face)
+        self.outline(surf, th.hi, box, 2)
+
+    def _mark_wrong(self, surf, box, ch, x, top, o, size, colour, face, lit):
+        """Wrong, no fill (password.wrong_style): "cross" an X over the letter, "slash" one
+        diagonal, "strike" a line through the middle, "ghost" letter faded in a dim box.
+        Unlit (blinking): just the outlined letter."""
+        th = self.th
+        style = self.wrong_style if self.wrong_style in self.WRONG_STYLES else "cross"
+        lw = max(1.0, size / 24)
+        inset = 3
+        faded = lit and style in ("slash", "strike", "ghost")
+        if ch:
+            self.t(surf, ch, (x - o, top - o), size, th.dim if faded else colour, "topleft",
+                   glow=not faded, face=face)
+        if lit and style == "cross":
+            self.line(surf, th.hi, (box.left + inset, box.top + inset), (box.right - inset, box.bottom - inset), lw)
+            self.line(surf, th.hi, (box.right - inset, box.top + inset), (box.left + inset, box.bottom - inset), lw)
+        elif lit and style == "slash":
+            self.line(surf, th.hi, (box.right - inset, box.top + inset), (box.left + inset, box.bottom - inset), lw)
+        elif lit and style == "strike":
+            self.line(surf, th.hi, (box.left + inset, box.centery), (box.right - inset, box.centery), lw)
+        self.outline(surf, th.dim if (lit and style == "ghost") else th.hi, box, 2)
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
     QR_STYLES = ("panel", "framed", "inverse", "led", "dots")

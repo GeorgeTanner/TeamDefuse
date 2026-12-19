@@ -99,6 +99,7 @@ secrets         = ["boomer",       # character 1
 clue_seconds    = 10              # the checked entry stays up this long, or until typing
 clue_max        = 3               # characters checked at most (stops at the first right one)
 clue_step       = 1.2             # seconds before the next character is revealed
+wrong_style     = "cross"         # a wrong character: cross | slash | strike | ghost (right ones fill green)
 
 [radio]
 # Decoded from the Morse transmissions; punched in on the numpad once the password is
