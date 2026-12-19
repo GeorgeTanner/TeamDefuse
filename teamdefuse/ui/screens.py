@@ -69,7 +69,7 @@ class Renderer:
         self._qr_tried = False
         self._qr_cache: dict = {}
         self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
-        self.wrong_style = str(cfg.get_path("password.wrong_style", "cross"))
+        self.wrong_style = str(cfg.get_path("password.wrong_style", "ghost"))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -578,7 +578,7 @@ class Renderer:
             x += cw + 2 * pad + gap
         flush()
 
-    WRONG_STYLES = ("cross", "slash", "strike", "ghost")
+    WRONG_STYLES = ("ghost", "cross", "slash", "strike")
 
     def _mark_right(self, surf, box, ch, x, top, o, size, colour, face, lit):
         """Right: green fill, dark letter."""
@@ -596,7 +596,7 @@ class Renderer:
         diagonal, "strike" a line through the middle, "ghost" letter faded in a dim box.
         Unlit (blinking): just the outlined letter."""
         th = self.th
-        style = self.wrong_style if self.wrong_style in self.WRONG_STYLES else "cross"
+        style = self.wrong_style if self.wrong_style in self.WRONG_STYLES else "ghost"
         lw = max(1.0, size / 24)
         inset = 3
         faded = lit and style in ("slash", "strike", "ghost")
