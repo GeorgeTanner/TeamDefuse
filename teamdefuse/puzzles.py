@@ -1,6 +1,7 @@
 """Puzzle logic for the modules handled directly on the Uno Q. Pure Python, no pygame."""
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
 
 LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -.'!?#@&_")
@@ -34,6 +35,8 @@ class CodeEntry:
     ignore_repeats: bool = False     # a wrong entry tried before is not counted again
     secrets: tuple = ()              # typed exactly: word N checks character N of the NEXT entry
     clue_seconds: float = 10.0
+    clue_max: int = 3                # wrong: another character is checked, up to this many
+    clue_step: float = 1.2           # seconds between revealing each checked character
 
     buffer: str = ""
     attempts: int = 0
@@ -44,9 +47,11 @@ class CodeEntry:
     repeat_until: float = 0.0        # "ALREADY ATTEMPTED" shown until then
     clue_armed: int | None = None    # a secret was entered: this character (0-based) of the next entry is checked
     secret_until: float = 0.0        # "ANALYSIS PRIMED" shown until then
-    clue: tuple | None = None        # (pos, correct) for the last entry
+    clue: tuple | None = None        # ((pos, correct), ...) checked in the last entry, in reveal order
+    clue_at: float = 0.0             # when the first one was revealed
     clue_until: float = 0.0          # the checked entry is shown until then, or until typing starts
-    last_check: tuple | None = None  # (pos, correct) of the last counted attempt, for the log
+    last_check: tuple | None = None  # the clue of the last counted attempt, for the log
+    rng: random.Random = field(default_factory=random.Random, repr=False)
 
     @classmethod
     def password(cls, cfg) -> "CodeEntry":
@@ -64,6 +69,8 @@ class CodeEntry:
             ignore_repeats=bool(cfg.get_path("password.ignore_repeats", True)),
             secrets=tuple(str(w) for w in (cfg.get_path("password.secrets", []) or [])),
             clue_seconds=float(cfg.get_path("password.clue_seconds", 10)),
+            clue_max=max(1, int(cfg.get_path("password.clue_max", 3))),
+            clue_step=float(cfg.get_path("password.clue_step", 1.2)),
         )
 
     @classmethod
@@ -82,6 +89,32 @@ class CodeEntry:
 
     def clue_showing(self, now: float) -> bool:
         return self.clue is not None and now < self.clue_until
+
+    def clue_shown(self, now: float) -> tuple:
+        """The checks revealed so far: one more every clue_step seconds."""
+        if not self.clue:
+            return ()
+        n = 1 + int(max(0.0, now - self.clue_at) / self.clue_step)
+        return self.clue[:n]
+
+    def clue_revealing(self, now: float) -> bool:
+        """Still stepping through (the last one gets a full step too): wrong ones blink."""
+        return bool(self.clue) and now < self.clue_at + len(self.clue) * self.clue_step
+
+    def _checks(self, word: str, first: int) -> tuple:
+        """Check character first; while wrong, check another (random, within the entry
+        where possible), up to clue_max."""
+        answer = self.answer.strip()
+        checks = [(first, check_char(word, answer, first, self.case_sensitive))]
+        while not checks[-1][1] and len(checks) < self.clue_max:
+            done = {p for p, _ok in checks}
+            pool = [i for i in range(min(len(word), len(answer))) if i not in done] \
+                or [i for i in range(len(answer)) if i not in done]
+            if not pool:
+                break
+            p = self.rng.choice(pool)
+            checks.append((p, check_char(word, answer, p, self.case_sensitive)))
+        return tuple(checks)
 
     def key(self, guess: str) -> str:
         """What counts as "the same entry" (matches how answers are compared)."""
@@ -123,8 +156,9 @@ class CodeEntry:
             return "secret"
         if self.clue_armed is not None and not self.matches(self.buffer):
             pos, self.clue_armed = self.clue_armed, None
-            self.clue = (pos, check_char(word, self.answer.strip(), pos, self.case_sensitive))
-            self.clue_until = now + self.clue_seconds
+            self.clue = self._checks(word, pos)
+            self.clue_at = now
+            self.clue_until = now + (len(self.clue) - 1) * self.clue_step + self.clue_seconds
             self.last_check = self.clue
         if self.ignore_repeats and not self.matches(self.buffer) and self.key(self.buffer) in self.tried:
             # Already tried: not counted, not logged, no "ACCESS DENIED" lockout.

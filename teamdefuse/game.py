@@ -887,8 +887,8 @@ class Game:
             self._say("password_secret", "low")
             return
         if self.password.clue is not None:
-            self._emit("clue", attempt=self.password.last_attempt, pos=self.password.clue[0],
-                       correct=self.password.clue[1])
+            self._emit("clue", attempt=self.password.last_attempt,
+                       checks=[list(c) for c in self.password.clue])
         if res == "repeat":
             self.ann.sfx("blip")
             self._emit("repeat", attempt=self.password.last_attempt)
@@ -948,7 +948,7 @@ class Game:
 
     def password_history(self) -> list[tuple[str, str, list]]:
         """Rows for the history view as (left, entry, checks): checks are the (pos, correct)
-        characters checked by secret words, drawn outlined (green when right).
+        characters checked by secret words, filled green when right, red when wrong.
         Chronological: every attempt in order, "#03 02:14". Alphabetical: each distinct
         entry once (case-insensitive order), with how many times it was tried."""
         if self.history_sort == "alpha":
@@ -956,11 +956,12 @@ class Game:
             checks: dict[str, list] = {}
             for _t, text, check in self.password_log:
                 counts[text] = counts.get(text, 0) + 1
-                if check is not None and check not in checks.setdefault(text, []):
-                    checks[text].append(check)
+                for c in check or ():
+                    if c not in checks.setdefault(text, []):
+                        checks[text].append(c)
             rows = sorted(counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
             return [(f"x{n}" if n > 1 else "", text, checks.get(text, [])) for text, n in rows]
-        return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text, [check] if check else [])
+        return [(f"#{i + 1:02d} {int(t) // 60:02d}:{int(t) % 60:02d}", text, list(check or ()))
                 for i, (t, text, check) in enumerate(self.password_log)]
 
     # ------------------------------------------------- radio passcode (seven-segment)
@@ -1135,6 +1136,15 @@ class Game:
             "events": [(e.t, e.text) for e in self.events][-60:],
         }
 
+    @staticmethod
+    def _saved_checks(c):
+        """A logged check from a snapshot: [[pos, ok], ...], or [pos, ok] from older builds."""
+        if not c:
+            return None
+        if isinstance(c[0], (int, float)):
+            return ((int(c[0]), bool(c[1])),)
+        return tuple((int(p), bool(ok)) for p, ok in c)
+
     def restore(self, snap: dict) -> bool:
         """Resume a session after a crash/power cut. Only from STANDBY."""
         if self.phase != Phase.STANDBY or snap.get("phase") not in (Phase.RUNNING.value, Phase.FINALE.value):
@@ -1146,7 +1156,7 @@ class Game:
         self.tier = sum(1 for x in self.tiers if self.t >= x)
         self.warned = set(snap.get("warned", []))
         self.events = [LogEntry(t, txt) for t, txt in snap.get("events", [])]
-        self.password_log = [(float(e[0]), str(e[1]), tuple(e[2]) if len(e) > 2 and e[2] else None)
+        self.password_log = [(float(e[0]), str(e[1]), self._saved_checks(e[2] if len(e) > 2 else None))
                              for e in snap.get("password_log", [])]
         self.password.attempts = len(self.password_log)
         self.password.tried = {self.password.key(txt) for _t, txt, _c in self.password_log}

@@ -84,8 +84,9 @@ max_length      = 10              # characters that can be typed
 ignore_repeats  = true            # re-entering a wrong phrase already tried is not counted
                                   # (shows ALREADY ATTEMPTED; no lockout, no log entry)
 # Secret words (typed exactly, lower case): not counted as attempts. In order, word N
-# checks character N of the NEXT entry: that character is outlined, and filled green only
-# if it is right. The mark also stays on that entry in the password history.
+# checks character N of the NEXT entry: filled green if right, red if wrong. While wrong,
+# another (random) character is checked too, up to clue_max; each is revealed in turn, the
+# red ones blinking. The marks also stay on that entry in the password history.
 secrets         = ["boomer",       # character 1
                    "toned",        # character 2
                    "redwire",      # character 3
@@ -96,6 +97,8 @@ secrets         = ["boomer",       # character 1
                    "johnson",      # character 8
                    "r2d2"]         # character 9
 clue_seconds    = 10              # the checked entry stays up this long, or until typing
+clue_max        = 3               # characters checked at most (stops at the first right one)
+clue_step       = 1.2             # seconds before the next character is revealed
 
 [radio]
 # Decoded from the Morse transmissions; punched in on the numpad once the password is

@@ -804,33 +804,57 @@ def test_check_char():
 
 def test_secret_word_checks_one_character_of_next_entry(rig):
     g = rig.to_running()
-    assert g.password.secrets == ("boomer", "toned", "redwire", "swindon69", "ice_cream", "sugababes", "katy_perry", "johnson", "r2d2")
-    before = g.password.attempts
+    pw = g.password
+    assert pw.secrets == ("boomer", "toned", "redwire", "swindon69", "ice_cream", "sugababes", "katy_perry", "johnson", "r2d2")
+    before = pw.attempts
     g.password_text("redwire"); g.password_submit()          # third word: character 3
-    assert g.password.clue_armed == 2 and g.password.clue is None
-    assert g.password.attempts == before and "redwire" not in g.password.tried
+    assert pw.clue_armed == 2 and pw.clue is None
+    assert pw.attempts == before and "redwire" not in pw.tried
     assert all(e != "redwire" for _t, e, _c in g.password_log)
     rig.tick(2)
-    g.password_text("ANFIELD!9"); g.password_submit()
-    assert g.password.clue == (2, True) and g.password.clue_showing(g.now)
-    assert g.password.clue_armed is None
-    assert g.password_log[-1][1:] == ("ANFIELD!9", (2, True))
-    rig.tick(2)                                              # check outlasts the denied lockout
-    assert g.password.clue_showing(g.now)
+    g.password_text("ANFIELD!9"); g.password_submit()        # F is right: only that one
+    assert pw.clue == ((2, True),) and pw.clue_showing(g.now)
+    assert pw.clue_armed is None
+    assert g.password_log[-1][1:] == ("ANFIELD!9", ((2, True),))
+    rig.tick(2)                                              # outlasts the denied lockout
+    assert pw.clue_showing(g.now)
     g.password_text("x")                                     # typing clears it
-    assert g.password.clue is None
-    g.password.buffer = ""
+    assert pw.clue is None
+    pw.buffer = ""
     g.password_text("Wrong"); g.password_submit()            # only the next entry is checked
-    assert g.password.clue is None and g.password_log[-1][2] is None
-    rig.tick(2)
-    g.password_text("boomer"); g.password_submit(); rig.tick(2)
-    g.password_text("Wrong2"); g.password_submit()
-    assert g.password_log[-1][2] == (0, False)
-    g.history_sort = "time"
-    assert g.password_history()[-1][2] == [(0, False)]
+    assert pw.clue is None and g.password_log[-1][2] is None
     rig.tick(2)
     g.password_text("ANFi3ld!9"); g.password_submit()
-    assert g.password.solved
+    assert pw.solved
+
+
+def test_wrong_check_checks_more_characters(rig):
+    g = rig.to_running()
+    pw = g.password
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)      # character 1
+    g.password_text("zzzzzzzzz"); g.password_submit()                 # all wrong: 3 checked
+    t0 = g.now
+    clue = pw.clue
+    assert len(clue) == 3 and clue[0] == (0, False) and not any(ok for _p, ok in clue)
+    assert len({p for p, _ok in clue}) == 3 and all(p < 9 for p, _ok in clue)
+    assert pw.clue_shown(t0) == clue[:1]                              # one at a time
+    assert pw.clue_shown(t0 + pw.clue_step) == clue[:2]
+    assert pw.clue_shown(t0 + 2 * pw.clue_step) == clue
+    assert pw.clue_revealing(t0 + 2.5 * pw.clue_step) and not pw.clue_revealing(t0 + 3 * pw.clue_step)
+    assert pw.clue_until == pytest.approx(t0 + 2 * pw.clue_step + pw.clue_seconds)
+    assert g.password_log[-1][2] == clue
+    assert g.password_history()[-1][2] == list(clue)
+    rig.tick(2)
+    pw.rng.seed(1)
+    g.password_text("toned"); g.password_submit(); rig.tick(2)       # character 2
+    g.password_text("Ax"); g.password_submit()                       # x wrong; then A (pos 0) right
+    assert pw.clue == ((1, False), (0, True))
+
+
+def test_logged_checks_restore_from_old_and_new_snapshots():
+    assert Game._saved_checks([2, True]) == ((2, True),)
+    assert Game._saved_checks([[0, False], [4, True]]) == ((0, False), (4, True))
+    assert Game._saved_checks(None) is None
 
 
 def test_secret_words_fit_the_password_field(rig):

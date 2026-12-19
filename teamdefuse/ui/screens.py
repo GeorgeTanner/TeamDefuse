@@ -504,8 +504,11 @@ class Renderer:
         field = pygame.Rect(r.left + 24, top + 54, r.width - 48, 70)
         self.outline(surf, th.alert if denied else th.warn if repeat else th.dim, field, 2)
         if entry.clue_showing(now):           # after a secret word: the checked character
+            shown = entry.clue_shown(now)
+            off = {p for p, ok in shown if not ok} \
+                if entry.clue_revealing(now) and not self.blink(now, 3.5) else set()
             self.draw_marked(surf, entry.last_attempt.strip(), (field.left + 16, field.centery), 50, th.hi,
-                             [entry.clue])
+                             shown, blink_off=off)
         elif now < getattr(entry, "secret_until", 0.0):
             msg = "ANALYSIS PRIMED"
             self.t(surf, msg, field.center, 30, th.hi, "center", face="timer")
@@ -523,9 +526,10 @@ class Renderer:
                face="timer")
 
     def draw_marked(self, surf, text: str, pos, size: int, colour, checks, anchor: str = "midleft",
-                    face: str = "entry"):
+                    face: str = "entry", blink_off=frozenset()):
         """text drawn like self.t, plus each (index, correct) in checks: that character is
-        spaced out from its neighbours and outlined, filled green when it is right. An index
+        spaced out from its neighbours and outlined, filled green when right and red when
+        wrong (unless in blink_off: outline only, for blinking). An index
         past the end of the text gets an empty outlined box where that character would go."""
         if not checks:
             self.t(surf, text, pos, size, colour, anchor, face=face)
@@ -566,10 +570,11 @@ class Renderer:
             flush(); run = ""
             x += gap
             box = pygame.Rect(round(x), round(top), round(cw + 2 * pad), round(h))
-            if marks[i]:
-                self.fill(surf, th.fg, box)
+            filled = i not in blink_off
+            if filled:                                   # green right, red wrong
+                self.fill(surf, th.fg if marks[i] else th.alert, box)
             if ch:
-                if marks[i]:                             # dark letter on the green
+                if filled:                               # dark letter on the fill
                     self.t(surf, ch, (x + pad, top), size, th.bg, "topleft", glow=False, face=face)
                 else:
                     self.t(surf, ch, (x + pad - o, top - o), size, colour, "topleft", face=face)

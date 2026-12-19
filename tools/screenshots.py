@@ -51,7 +51,8 @@ def main() -> None:
     # a few wrong guesses for the history; secret words check one character of the next one
     for w in ("boomer", "Hammer", "anfield", "Bravo7", "redwire", "ANField!"):
         run(0.6); g.password_text(w); g.password_submit(); run(1.1)
-    assert [c for *_x, c in g.password_log][-4:] == [(0, False), None, None, (2, True)]
+    logged = [c for *_x, c in g.password_log][-4:]
+    assert logged[0][0] == (0, False) and len(logged[0]) == 3 and logged[1:] == [None, None, ((2, True),)]
     kb = lambda k: app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode="", mod=0))  # noqa: E731
     for i in range(4):
         hw.button(i)                                         # CAPTCHA buttons: nothing before the password
@@ -68,7 +69,17 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     g.password_text("toned"); g.password_submit(); run(0.5); shot("06f_secret_primed")     # secret word
-    run(1.2); g.password_text("ANFIELD!9"); g.password_submit(); run(0.5); shot("06g_checked_char")
+    # character 2 is wrong, so more are checked: red, red, then a green one (seeded)
+    run(1.2); g.password.rng.seed(3); g.password_text("Anfield!8"); g.password_submit()
+    assert g.password.clue == ((1, False), (4, False), (6, True))
+
+    def lit(after):                              # a frame with the blinking reds lit
+        run(after)
+        while not app.renderer.blink(g.now, 3.5):
+            run(1 / 30)
+    lit(0.2); shot("06g_check_1_wrong")
+    lit(1.2); shot("06h_check_2_wrong")
+    run(2.4); shot("06i_check_3_right")
     assert g.password.clue_showing(g.now)
     run(1.5); g.password_text("ANFi3ld!9"); g.password_submit(); run(1.4); shot("07_granted_typing")
     def press(k, text=""):                       # a real key through the app, as pygame sends it
