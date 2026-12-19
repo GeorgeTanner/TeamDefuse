@@ -69,13 +69,13 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     g.password_text("toned"); g.password_submit(); run(0.5); shot("06f_secret_primed")     # secret word
-    # character 2 is wrong, so more are checked: red, red, then a green one (seeded)
+    # character 2 is wrong, so more are checked: crossed out, crossed out, then a green one (seeded)
     run(1.2); g.password.rng.seed(3); g.password_text("Anfield!8"); g.password_submit()
     assert g.password.clue == ((1, False), (4, False), (6, True))
 
-    def lit(after):                              # a frame with the blinking reds lit
+    def lit(after):                              # a frame with the blinking ones lit
         run(after)
-        while not app.renderer.blink(g.now, 3.5):
+        while g.password.clue_blink_dark(g.now):
             run(1 / 30)
     lit(0.2); shot("06g_check_1_wrong")
     lit(1.2); shot("06h_check_2_wrong")

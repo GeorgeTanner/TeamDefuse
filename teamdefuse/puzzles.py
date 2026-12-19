@@ -101,6 +101,14 @@ class CodeEntry:
         """Still stepping through (the last one gets a full step too): wrong ones blink."""
         return bool(self.clue) and now < self.clue_at + len(self.clue) * self.clue_step
 
+    def clue_blink_dark(self, now: float) -> bool:
+        """One slow blink per step while revealing: the wrong ones go dark for the middle
+        third of each step."""
+        if not self.clue_revealing(now):
+            return False
+        phase = (max(0.0, now - self.clue_at) % self.clue_step) / self.clue_step
+        return 1 / 3 <= phase < 2 / 3
+
     def _checks(self, word: str, first: int) -> tuple:
         """Check character first; while wrong, check another (random, within the entry
         where possible), up to clue_max."""

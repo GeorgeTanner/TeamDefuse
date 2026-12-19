@@ -841,6 +841,10 @@ def test_wrong_check_checks_more_characters(rig):
     assert pw.clue_shown(t0 + pw.clue_step) == clue[:2]
     assert pw.clue_shown(t0 + 2 * pw.clue_step) == clue
     assert pw.clue_revealing(t0 + 2.5 * pw.clue_step) and not pw.clue_revealing(t0 + 3 * pw.clue_step)
+    st = pw.clue_step
+    assert not pw.clue_blink_dark(t0 + 0.2 * st) and pw.clue_blink_dark(t0 + 0.5 * st)   # one slow blink a step
+    assert not pw.clue_blink_dark(t0 + 0.8 * st) and pw.clue_blink_dark(t0 + 2.5 * st)
+    assert not pw.clue_blink_dark(t0 + 3.5 * st)                                          # then held
     assert pw.clue_until == pytest.approx(t0 + 2 * pw.clue_step + pw.clue_seconds)
     assert g.password_log[-1][2] == clue
     assert g.password_history()[-1][2] == list(clue)
