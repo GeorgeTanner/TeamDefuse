@@ -10,10 +10,10 @@
 // Matches the Simon Says wiring guide rev E: four identical group boards, chained
 //   Nano R4 -> board 1 -> board 2 -> board 3 -> board 4
 // Each board = one MCP23017 (switches) + one TPIC6B595 (button LEDs).
-// TPIC6B595 chain, sent in software (not hardware SPI): SER IN = D8, SRCK = D2, RCK = D3.
+// TPIC6B595 chain, sent in software (not hardware SPI): SER IN = D13, SRCK = D2, RCK = D3.
 // Board 1 is the first chip in the chain (chip 0 = board 1). G is tied to 0 V on every
 // board, so no OE pin.
-const uint8_t PIN_LAMP_DATA  = 8;    // SER IN -> board 1 "DATA in"
+const uint8_t PIN_LAMP_DATA  = 13;   // SER IN -> board 1 "DATA in" (also the onboard LED)
 const uint8_t PIN_LAMP_CLOCK = 2;    // SRCK   -> board 1 "CLK in"
 const uint8_t PIN_LAMP_LATCH = 3;    // RCK    -> board 1 "LAT in"
 const int8_t  PIN_LAMP_OE    = -1;   // G tied to 0 V on the boards (no dimming)
