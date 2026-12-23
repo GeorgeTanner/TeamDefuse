@@ -101,15 +101,28 @@ class ExpanderBank {
 // Bit i -> chip i/8 (chip 0 is the one wired to the Nano), drain i%8. Bit set = lamp on.
 // G (output enable, active low) on a PWM pin gives global brightness; put a 10k pull-up
 // on G so lamps stay dark while the Nano boots. SRCLR tied to 5V.
+// useSoftware(dataPin, clockPin) before begin() sends the bits by hand on any two pins
+// instead of hardware SPI (D11/D13) – plenty fast for a few chips.
 class TPIC6B595Chain {
  public:
   TPIC6B595Chain(uint8_t chips, uint8_t latchPin, int8_t oePin, uint32_t spiHz = 1000000)
       : chips_(chips), latch_(latchPin), oe_(oePin), hz_(spiHz) {}
 
+  void useSoftware(uint8_t dataPin, uint8_t clockPin) {
+    data_ = dataPin;
+    clk_ = clockPin;
+  }
+
   void begin() {
     pinMode(latch_, OUTPUT);
     digitalWrite(latch_, LOW);
-    SPI.begin();
+    if (data_ >= 0) {
+      pinMode(data_, OUTPUT);
+      pinMode(clk_, OUTPUT);
+      digitalWrite(clk_, LOW);
+    } else {
+      SPI.begin();
+    }
     write(0, 0, true);
     if (oe_ >= 0) {
       pinMode(oe_, OUTPUT);
@@ -121,9 +134,22 @@ class TPIC6B595Chain {
   // can't leave a wrong pattern latched.
   void write(uint64_t bits, uint32_t now, bool force = false) {
     if (!force && bits == last_ && (uint32_t)(now - lastAt_) < 500) return;
-    SPI.beginTransaction(SPISettings(hz_, MSBFIRST, SPI_MODE0));
-    for (int c = chips_ - 1; c >= 0; c--) SPI.transfer((uint8_t)(bits >> (8 * c)));
-    SPI.endTransaction();
+    if (data_ >= 0) {
+      for (int c = chips_ - 1; c >= 0; c--) {
+        uint8_t v = (uint8_t)(bits >> (8 * c));
+        for (int8_t b = 7; b >= 0; b--) {          // MSB first, same order as the SPI path
+          digitalWrite(data_, (v >> b) & 1 ? HIGH : LOW);
+          delayMicroseconds(1);
+          digitalWrite(clk_, HIGH);                // TPIC6B595 shifts on the rising edge
+          delayMicroseconds(1);
+          digitalWrite(clk_, LOW);
+        }
+      }
+    } else {
+      SPI.beginTransaction(SPISettings(hz_, MSBFIRST, SPI_MODE0));
+      for (int c = chips_ - 1; c >= 0; c--) SPI.transfer((uint8_t)(bits >> (8 * c)));
+      SPI.endTransaction();
+    }
     digitalWrite(latch_, HIGH);
     delayMicroseconds(1);
     digitalWrite(latch_, LOW);
@@ -140,6 +166,7 @@ class TPIC6B595Chain {
  private:
   uint8_t chips_, latch_;
   int8_t oe_;
+  int8_t data_ = -1, clk_ = -1;  // >= 0: software shifting on these pins
   uint32_t hz_;
   uint64_t last_ = ~0ULL;
   uint32_t lastAt_ = 0;
@@ -313,16 +340,22 @@ class Pulse {
 };
 
 // On-board LED: slow blink = OK and linked, fast = fault, double = no host.
+// Pass false when LED_BUILTIN (D13) is in use for something else, e.g. a shift-register clock.
 class StatusLed {
  public:
-  void begin() { pinMode(LED_BUILTIN, OUTPUT); }
+  explicit StatusLed(bool enabled = true) : enabled_(enabled) {}
+  void begin() { if (enabled_) pinMode(LED_BUILTIN, OUTPUT); }
   void update(uint32_t now, bool fault, bool hostLost) {
+    if (!enabled_) return;
     bool on;
     if (fault) on = (now / 100) % 2;
     else if (hostLost) on = (now % 1000) < 100 || ((now % 1000) > 200 && (now % 1000) < 300);
     else on = (now / 500) % 2;
     digitalWrite(LED_BUILTIN, on ? HIGH : LOW);
   }
+
+ private:
+  bool enabled_;
 };
 
 // Seed for puzzle randomness: timing jitter + floating analog pin noise.
