@@ -1160,6 +1160,8 @@ class Game:
                              for e in snap.get("password_log", [])]
         self.password.attempts = len(self.password_log)
         self.password.tried = {self.password.key(txt) for _t, txt, _c in self.password_log}
+        for _t, txt, checks in self.password_log:       # what earlier clues already revealed
+            self.password.learn(txt.strip(), checks)
         for n, d in snap["modules"].items():
             if n in self.modules:
                 m = self.modules[n]

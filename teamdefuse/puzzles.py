@@ -51,6 +51,7 @@ class CodeEntry:
     clue_at: float = 0.0             # when the first one was revealed
     clue_until: float = 0.0          # the checked entry is shown until then, or until typing starts
     last_check: tuple | None = None  # the clue of the last counted attempt, for the log
+    known: dict = field(default_factory=dict)   # pos -> {typed char: right?} already revealed by clues
     rng: random.Random = field(default_factory=random.Random, repr=False)
 
     @classmethod
@@ -109,15 +110,33 @@ class CodeEntry:
         phase = (max(0.0, now - self.clue_at) % self.clue_step) / self.clue_step
         return 1 / 3 <= phase < 2 / 3
 
+    def _char_at(self, word: str, pos: int):
+        """The character typed at pos, as answers are compared (None = past the end)."""
+        if pos >= len(word):
+            return None
+        c = word[pos]
+        return c if self.case_sensitive else c.upper()
+
+    def _already_known(self, word: str, pos: int) -> bool:
+        """An earlier clue already showed whether this character, in this position, is right."""
+        return self._char_at(word, pos) in self.known.get(pos, {})
+
+    def learn(self, word: str, checks) -> None:
+        """Remember what a clue revealed, so later clues don't spend checks repeating it."""
+        for pos, ok in checks or ():
+            self.known.setdefault(int(pos), {})[self._char_at(word, int(pos))] = bool(ok)
+
     def _checks(self, word: str, first: int) -> tuple:
-        """Check character first; while wrong, check another (random, within the entry
-        where possible), up to clue_max."""
+        """Check character first (the one the secret word armed); while wrong, check another
+        (random, within the entry where possible), up to clue_max. The extra checks skip any
+        character an earlier clue already showed in that position (right or wrong), so a
+        revealed character is never shown twice."""
         answer = self.answer.strip()
         checks = [(first, check_char(word, answer, first, self.case_sensitive))]
         while not checks[-1][1] and len(checks) < self.clue_max:
             done = {p for p, _ok in checks}
-            pool = [i for i in range(min(len(word), len(answer))) if i not in done] \
-                or [i for i in range(len(answer)) if i not in done]
+            fresh = lambda rng_: [i for i in rng_ if i not in done and not self._already_known(word, i)]
+            pool = fresh(range(min(len(word), len(answer)))) or fresh(range(len(answer)))
             if not pool:
                 break
             p = self.rng.choice(pool)
@@ -165,6 +184,7 @@ class CodeEntry:
         if self.clue_armed is not None and not self.matches(self.buffer):
             pos, self.clue_armed = self.clue_armed, None
             self.clue = self._checks(word, pos)
+            self.learn(word, self.clue)
             self.clue_at = now
             self.clue_until = now + (len(self.clue) - 1) * self.clue_step + self.clue_seconds
             self.last_check = self.clue
