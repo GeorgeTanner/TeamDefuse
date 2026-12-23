@@ -6,6 +6,8 @@ inputs.
 
 On Windows, double-click **`Start TeamDefuse.bat`** to run it on your PC (simulated boards,
 in a window), and **`Update TeamDefuse.bat`** to download the latest files (git pull).
+On Linux or the Uno Q, use **`./start-teamdefuse.sh`** and **`./update-teamdefuse.sh`** in the same way
+(they are executable; in the file manager choose "Run" or "Run in terminal").
 From a terminal:
 
 ```
