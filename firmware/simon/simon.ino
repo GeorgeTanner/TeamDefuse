@@ -21,7 +21,7 @@ SimonLogic simon;
 ExpanderBank<MCP_COUNT> inputs(MCP_ADDRS);
 TPIC6B595Chain lamps(LAMP_CHIPS, PIN_LAMP_LATCH, PIN_LAMP_OE);
 Debouncer<24> buttons(DEBOUNCE_MS);
-StatusLed led;
+StatusLed led(PIN_LAMP_CLOCK != LED_BUILTIN);  // D13 is the lamp clock here, so no status blink
 
 bool tableOk = false, ioOk = false, debug = false;
 uint32_t nextRead = 0, nextRetry = 0, testUntil = 0;
@@ -100,6 +100,7 @@ void setup() {
   Serial.begin(115200);
   Wire.begin();
   Wire.setClock(400000);
+  lamps.useSoftware(PIN_LAMP_DATA, PIN_LAMP_CLOCK);
   lamps.begin();
   lamps.setBrightness(LAMP_BRIGHTNESS);
   led.begin();
