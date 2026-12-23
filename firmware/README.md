@@ -5,7 +5,7 @@ Uno Q link protocol, drivers, and the puzzle logic.
 
 | Sketch | Board ID | Hardware |
 |---|---|---|
-| `simon/` | `SIMON` | 24 lamp buttons in 4 groups of 6; 2× MCP23017 (inputs), 3× TPIC6B595 (12 V lamps) |
+| `simon/` | `SIMON` | 24 lamp buttons in 4 groups of 6; 4 chained group boards, each 1× MCP23017 (0x20–0x23) + 1× TPIC6B595 (12 V LEDs) – wiring guide rev E |
 | `lightboard/` | `LIGHTBOARD` | 56 lamps in 8×7; 42 toggles; 3× MCP23017, 7× TPIC6B595; ejector solenoid |
 | `wires/` | `WIRES` | up to 48 wires on 3× MCP23017; optional cover lock |
 | `numpad/` | `NUMPAD` | **Raspberry Pi Pico**: 3×4 matrix keypad for the radio passcode |

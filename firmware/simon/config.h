@@ -7,32 +7,40 @@
 #define TD_USE_WDT 1             // hardware watchdog (Renesas WDT library), 2 s
 
 // ------------------------------------------------------------------------------- pins
-// TPIC6B595 chain (3 chips = 24 lamp drains): SER IN = D11 (COPI), SRCK = D13 (SCK)
-const uint8_t PIN_LAMP_LATCH = 10;   // RCK
-const int8_t  PIN_LAMP_OE    = 9;    // G (PWM, active low). -1 if tied to GND.
-const uint8_t LAMP_CHIPS     = 3;
-const uint8_t LAMP_BRIGHTNESS = 255; // 0..255 via G PWM
+// Matches the Simon Says wiring guide rev E: four identical group boards, chained
+//   Nano R4 -> board 1 -> board 2 -> board 3 -> board 4
+// Each board = one MCP23017 (switches) + one TPIC6B595 (button LEDs).
+// TPIC6B595 chain: SER IN = D11 (COPI), SRCK = D13 (SCK), RCK = D10. Board 1 is the first
+// chip in the chain (chip 0 = board 1). G is tied to 0 V on every board, so no OE pin.
+const uint8_t PIN_LAMP_LATCH = 10;   // RCK  -> board 1 "LAT in"
+const int8_t  PIN_LAMP_OE    = -1;   // G tied to 0 V on the boards (no dimming)
+const uint8_t LAMP_CHIPS     = 4;    // one per board
+const uint8_t LAMP_BRIGHTNESS = 255; // unused while PIN_LAMP_OE = -1
 
-// MCP23017 switch inputs (I2C on A4/A5). Port A of chip 0 = group 0, port B = group 1, ...
-const uint8_t MCP_ADDRS[2] = {0x20, 0x21};
+// MCP23017 switch inputs (I2C on A4/A5): board 1..4 = 0x20..0x23 (address links A0/A1).
+// Only port A is used: GPA0..GPA5 = switches a..f (LOW = pressed).
+#define MCP_COUNT 4
+const uint8_t MCP_ADDRS[MCP_COUNT] = {0x20, 0x21, 0x22, 0x23};
 const uint16_t DEBOUNCE_MS = 25;
 
 // ----------------------------------------------------------------------------- wiring
-// Button i (0..23) belongs to group i / 6 (one Molex Micro-Fit connector per group).
+// Button i (0..23): group g = i / 6 (board g+1), letter = i % 6 (0 = a ... 5 = f).
 // BUTTON_INPUT[i] = expander input bit (chip * 16 + pin; GPA0..7 = 0..7, GPB0..7 = 8..15).
-// Default: group g uses pins 0..5 of one port (GPA of chip 0 = group 0, GPB = group 1, ...).
+// Letter k is on GPAk of its board's MCP.
 const uint8_t BUTTON_INPUT[24] = {
-     0,  1,  2,  3,  4,  5,   // group 0: chip 0x20 GPA0..5
-     8,  9, 10, 11, 12, 13,   // group 1: chip 0x20 GPB0..5
-    16, 17, 18, 19, 20, 21,   // group 2: chip 0x21 GPA0..5
-    24, 25, 26, 27, 28, 29,   // group 3: chip 0x21 GPB0..5
+     0,  1,  2,  3,  4,  5,   // group 0 (board 1): 0x20 GPA0..5 = a..f
+    16, 17, 18, 19, 20, 21,   // group 1 (board 2): 0x21 GPA0..5
+    32, 33, 34, 35, 36, 37,   // group 2 (board 3): 0x22 GPA0..5
+    48, 49, 50, 51, 52, 53,   // group 3 (board 4): 0x23 GPA0..5
 };
-// BUTTON_LAMP[i] = TPIC6B595 output bit (chip * 8 + drain) for button i's lamp.
+// BUTTON_LAMP[i] = TPIC6B595 output bit (chip * 8 + drain) for button i's LED.
+// The drains are NOT in letter order (connector pin order on the board):
+//   a = DRAIN3, b = DRAIN2, c = DRAIN1, d = DRAIN0, e = DRAIN4, f = DRAIN5
 const uint8_t BUTTON_LAMP[24] = {
-     0,  1,  2,  3,  4,  5,
-     6,  7,  8,  9, 10, 11,
-    12, 13, 14, 15, 16, 17,
-    18, 19, 20, 21, 22, 23,
+     3,  2,  1,  0,  4,  5,   // group 0 (board 1, chip 0)
+    11, 10,  9,  8, 12, 13,   // group 1 (board 2, chip 1)
+    19, 18, 17, 16, 20, 21,   // group 2 (board 3, chip 2)
+    27, 26, 25, 24, 28, 29,   // group 3 (board 4, chip 3)
 };
 
 // ---------------------------------------------------------------------------- symbols

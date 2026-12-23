@@ -18,7 +18,7 @@ using namespace td;
 SerialIO<decltype(Serial)> io(Serial);
 Link qlink(MODULE_ID, FW_VERSION);
 SimonLogic simon;
-ExpanderBank<2> inputs(MCP_ADDRS);
+ExpanderBank<MCP_COUNT> inputs(MCP_ADDRS);
 TPIC6B595Chain lamps(LAMP_CHIPS, PIN_LAMP_LATCH, PIN_LAMP_OE);
 Debouncer<24> buttons(DEBOUNCE_MS);
 StatusLed led;

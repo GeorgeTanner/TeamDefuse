@@ -73,7 +73,7 @@ def rig(tmp_path_factory):
     subprocess.run(["make", "-s", "-C", str(NATIVE)], check=True)
     tmp = tmp_path_factory.mktemp("fw")
     boards = {
-        "simon": Board("simon", tmp, {0x20: 0xFFFF, 0x21: 0xFFFF}),                   # buttons released
+        "simon": Board("simon", tmp, {a: 0xFFFF for a in (0x20, 0x21, 0x22, 0x23)}),  # buttons released (one MCP per board)
         "lightboard": Board("lightboard", tmp, {0x20: 0xFFFF, 0x21: 0xFFFF, 0x22: 0xFFFF}),
         "wires": Board("wires", tmp, {0x20: 0x0000, 0x21: 0x0000, 0x22: 0x0000}),    # all intact
         "numpad": Board("numpad", tmp, {}),                                           # radio keypad (Pico)
