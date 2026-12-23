@@ -21,7 +21,7 @@ SimonLogic simon;
 ExpanderBank<MCP_COUNT> inputs(MCP_ADDRS);
 TPIC6B595Chain lamps(LAMP_CHIPS, PIN_LAMP_LATCH, PIN_LAMP_OE);
 Debouncer<24> buttons(DEBOUNCE_MS);
-StatusLed led(PIN_LAMP_CLOCK != LED_BUILTIN);  // D13 is the lamp clock here, so no status blink
+StatusLed led(PIN_LAMP_CLOCK != LED_BUILTIN);  // off only if D13 is ever used as the lamp clock
 
 bool tableOk = false, ioOk = false, debug = false;
 uint32_t nextRead = 0, nextRetry = 0, testUntil = 0;
