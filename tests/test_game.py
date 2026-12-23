@@ -865,3 +865,47 @@ def test_secret_words_fit_the_password_field(rig):
     g = rig.to_running()
     assert len(g.password.secrets) == len(g.password.answer)       # one word per character
     assert all(len(w) <= g.password.max_length for w in g.password.secrets)
+
+
+def test_later_clues_never_repeat_a_revealed_character(rig):
+    g = rig.to_running()
+    pw = g.password
+    pw.rng.seed(3)
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)      # character 1
+    g.password_text("zzzzzzzzz"); g.password_submit(); rig.tick(2)   # all wrong: 3 checked
+    first = pw.clue
+    shown_wrong = {p for p, _ok in first}
+    for seed in range(20):                                           # same wrong entry again, any luck
+        pw.rng.seed(seed)
+        pw.clue_armed = 0
+        pw.tried.clear()
+        g.password_text("zzzzzzzzz"); g.password_submit(); rig.tick(2)
+        extra = {p for p, _ok in pw.clue[1:]}
+        assert not extra & shown_wrong                                # no wasted re-checks
+        shown_wrong |= extra
+
+
+def test_revealed_correct_character_is_not_checked_again(rig):
+    g = rig.to_running()
+    pw = g.password                                                  # answer ANFi3ld!9
+    pw.learn("ANFi3ld!x", ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True)))
+    pw.clue_armed = 8
+    g.password_text("ANFi3ld!x"); g.password_submit()                # 9th wrong; only A (pos 0) is new
+    assert pw.clue == ((8, False), (0, True))
+    rig.tick(2)
+    pw.clue_armed = 8
+    g.password_text("bNFi3ld!x"); g.password_submit()                # pos 0 changed: new info, may be checked
+    assert pw.clue == ((8, False), (0, False))
+
+
+def test_clue_memory_restores_from_snapshot(rig):
+    g = rig.to_running()
+    pw = g.password
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    g.password_text("zzzzzzzzz"); g.password_submit(); rig.tick(2)
+    known = {p: dict(v) for p, v in pw.known.items()}
+    snap = g.snapshot()
+    r2 = Rig()
+    r2.tick(1.5)
+    assert r2.game.restore(snap)
+    assert r2.game.password.known == known and known
