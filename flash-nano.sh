@@ -14,6 +14,8 @@ FQBN=arduino:renesas_uno:nanor4
 
 finish() { echo; read -rp "Press Enter to close..." _; exit "$1"; }
 
+case "$1" in ""|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+
 # --- arduino-cli ---------------------------------------------------------------
 CLI=$(command -v arduino-cli || true)
 [ -z "$CLI" ] && [ -x "$HOME/.local/bin/arduino-cli" ] && CLI="$HOME/.local/bin/arduino-cli"
@@ -46,7 +48,6 @@ find_port() {   # prints the port of the single connected Nano R4
 }
 
 case "$1" in
-    ""|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; finish 0 ;;
     list) "$CLI" board list; finish 0 ;;
     monitor)
         PORT=${2:-$(find_port)} || finish 1
