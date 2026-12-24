@@ -35,12 +35,17 @@ find_port() {   # prints the port of the single connected Nano R4
     local ports
     ports=$("$CLI" board list 2>/dev/null | grep -i 'nanor4\|nano r4' | awk '{print $1}')
     local n; n=$(echo "$ports" | grep -c .)
+    if [ "$n" -eq 0 ]; then   # not recognised by name: fall back to a lone USB serial port
+        ports=$(ls /dev/ttyACM* 2>/dev/null)
+        n=$(echo "$ports" | grep -c .)
+        [ "$n" -eq 1 ] && echo "Using $ports (the only USB serial port)" >&2
+    fi
     if [ "$n" -eq 0 ]; then
         echo "No Nano R4 found. Connected boards:" >&2; "$CLI" board list >&2
         echo "Check the cable carries data, or double-tap the Nano's reset button and try again." >&2
         return 1
     elif [ "$n" -gt 1 ]; then
-        echo "More than one Nano R4 connected:" >&2; echo "$ports" >&2
+        echo "More than one board connected:" >&2; echo "$ports" >&2
         echo "Add the port at the end, e.g.  ./flash-nano.sh simon /dev/ttyACM1" >&2
         return 1
     fi
