@@ -6,7 +6,7 @@ inputs.
 
 On Windows, double-click **`Start TeamDefuse.bat`** to run it on your PC (simulated boards,
 in a window), and **`Update TeamDefuse.bat`** to download the latest files (git pull).
-On Linux or the Uno Q, use **`./start-teamdefuse.sh`** (full screen; add `--windowed` for a window) and **`./update-teamdefuse.sh`** in the same way Run **`./install-shortcuts.sh`** once to put Start, Update and folder shortcuts on the desktop.
+On Linux or the Uno Q, use **`./start-teamdefuse.sh`** (full screen; add `--windowed` for a window) and **`./update-teamdefuse.sh`** in the same way. Run **`./install-shortcuts.sh`** once to put Start, Update and folder shortcuts on the desktop. To flash a Nano R4 plugged into the Uno Q: **`./flash-nano.sh simon`** (also `simon_toggle_test`, `lightboard`, `wires`, `list`, `monitor`).
 (they are executable; in the file manager choose "Run" or "Run in terminal").
 From a terminal:
 
