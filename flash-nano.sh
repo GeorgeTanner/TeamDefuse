@@ -70,7 +70,12 @@ echo "Compiling $SKETCH ..."
 echo "Uploading to $PORT ..."
 if ! "$CLI" upload --fqbn "$FQBN" -p "$PORT" "$SKETCH"; then
     echo
-    echo "Upload failed. If it said 'permission denied', run this once, then reboot:"
+    echo "Upload failed."
+    echo "If it said LIBUSB_ERROR_ACCESS, Linux needs permission for the Nano's upload mode."
+    echo "Run these once, then unplug and replug the Nano:"
+    echo "    echo 'SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"2341\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-arduino.rules"
+    echo "    sudo udevadm control --reload-rules && sudo udevadm trigger"
+    echo "If it said 'permission denied' on /dev/ttyACM..., run once, then reboot:"
     echo "    sudo usermod -aG dialout \$USER"
     finish 1
 fi
