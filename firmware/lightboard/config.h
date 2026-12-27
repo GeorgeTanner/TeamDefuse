@@ -7,7 +7,8 @@
 #define TD_USE_WDT 1
 
 // ------------------------------------------------------------------------------- pins
-// 7 x TPIC6B595 (56 lamp drains, 12 V AD16 lamps): SER IN = D11, SRCK = D13
+// 7 x TPIC6B595 (56 lamp drains, 12 V AD16 lamps): SER IN = D11, SRCK = D13. TPIC1 (lamp row 1)
+// is first in the chain. Board: Lightboard stripboard rev A (10 k pull-up on OE).
 const uint8_t PIN_LAMP_LATCH = 10;
 const int8_t  PIN_LAMP_OE    = 9;
 const uint8_t LAMP_CHIPS     = 7;
@@ -57,14 +58,16 @@ const uint8_t LAMP_OUTPUT[56] = {
     48, 49, 50, 51, 52, 53, 54, 55,
 };
 // Toggle index = y * 7 + x: the switch between lamps (x, y), (x+1, y), (x, y+1), (x+1, y+1).
-// TOGGLE_INPUT[t] = expander input bit (chip * 16 + pin).
+// TOGGLE_INPUT[t] = expander input bit (chip * 16 + pin; GPA0..7 = 0..7, GPB0..7 = 8..15).
+// Wiring (Lightboard stripboard rev A): toggle row 1 = MCP 0x20 port A, row 2 = 0x20 port B,
+// rows 3/4 = 0x21 A/B, rows 5/6 = 0x22 A/B; toggle 1 (left) = GPx0 ... toggle 7 = GPx6.
 const uint8_t TOGGLE_INPUT[42] = {
-     0,  1,  2,  3,  4,  5,  6,
-     7,  8,  9, 10, 11, 12, 13,
-    14, 15, 16, 17, 18, 19, 20,
-    21, 22, 23, 24, 25, 26, 27,
-    28, 29, 30, 31, 32, 33, 34,
-    35, 36, 37, 38, 39, 40, 41,
+     0,  1,  2,  3,  4,  5,  6,   // row 1: 0x20 GPA0-6
+     8,  9, 10, 11, 12, 13, 14,   // row 2: 0x20 GPB0-6
+    16, 17, 18, 19, 20, 21, 22,   // row 3: 0x21 GPA0-6
+    24, 25, 26, 27, 28, 29, 30,   // row 4: 0x21 GPB0-6
+    32, 33, 34, 35, 36, 37, 38,   // row 5: 0x22 GPA0-6
+    40, 41, 42, 43, 44, 45, 46,   // row 6: 0x22 GPB0-6
 };
 
 // ---------------------------------------------------------------------------- puzzles

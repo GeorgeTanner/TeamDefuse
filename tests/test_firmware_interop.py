@@ -132,12 +132,13 @@ def test_lightboard_puzzle_solved_by_flipping_switches(rig):
     assert game.phase == Phase.RUNNING
     assert run(until=lambda: game.modules["LIGHTBOARD"].reported == "ACTIVE")
     # Puzzle for DIFF 2 (firmware/lightboard/config.h): toggles (0,0) (2,1) (4,3) (6,2) (1,5)
+    tbit = lambda x, y: (y // 2) * 16 + (8 if y % 2 else 0) + x   # TOGGLE_INPUT: odd rows GPA, even rows GPB
     for x, y in ((0, 0), (2, 1), (4, 3), (6, 2)):
-        boards["lightboard"].set_bit(y * 7 + x, False)     # toggle closes to GND
+        boards["lightboard"].set_bit(tbit(x, y), False)    # toggle closes to GND
         run(0.4)
     assert game.modules["LIGHTBOARD"].state == ModState.ACTIVE
     assert 0 < game.modules["LIGHTBOARD"].progress[0] < 56
-    boards["lightboard"].set_bit(5 * 7 + 1, False)
+    boards["lightboard"].set_bit(tbit(1, 5), False)
     assert run(until=lambda: game.modules["LIGHTBOARD"].state == ModState.SOLVED)
     assert game.modules["LIGHTBOARD"].progress == (56, 56)
 
