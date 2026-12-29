@@ -49,6 +49,7 @@ def main() -> None:
     assert g.password.buffer == "Anf", "the radio keypad must not reach the password"
     g.password.buffer = ""; g.password_text("Falcon"); g.password_submit(); run(1.0); shot("06_access_denied")
     # a few wrong guesses for the history; secret words check one character of the next one
+    g.password.rng.seed(0)                       # the extra checks are random: fixed for the shots
     for w in ("boomer", "Hammer", "anfield", "Bravo7", "redwire", "ANField!"):
         run(0.6); g.password_text(w); g.password_submit(); run(1.1)
     logged = [c for *_x, c in g.password_log][-4:]
@@ -69,9 +70,9 @@ def main() -> None:
     g.password_text("Falcon"); g.password_submit(); run(0.3); shot("06e_already_attempted")   # repeat: not counted
     run(1.0)
     g.password_text("toned"); g.password_submit(); run(0.5); shot("06f_secret_primed")     # secret word
-    # character 2 is wrong, so more are checked: crossed out, crossed out, then a green one (seeded)
-    run(1.2); g.password.rng.seed(3); g.password_text("Anfield!8"); g.password_submit()
-    assert g.password.clue == ((1, False), (4, False), (6, True))
+    # character 2 is wrong, so more are checked: wrong, wrong, then a green one (seeded)
+    run(1.2); g.password.rng.seed(1); g.password_text("Anfield!8"); g.password_submit()
+    assert g.password.clue == ((1, False), (2, False), (7, True))
 
     def lit(after):                              # a frame with the blinking ones lit
         run(after)
