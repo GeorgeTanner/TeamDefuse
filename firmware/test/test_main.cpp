@@ -425,17 +425,17 @@ TEST(test_lightboard_probe_counts_and_animates) {
   uint32_t t0 = 1000;
   CHECK(lb.probe(1, 1, t0) == 2);
   CHECK(drain(lb.events()) == std::vector<std::string>{"PROBE:2"});
-  uint64_t sq = L::square(1, 1), rest = board & ~sq;
-  // Clockwise chase: TL, TR, BR, BL, twice; the rest of the board is untouched
-  CHECK(lb.lamps(t0) == (rest | L::lamp(1, 1)));
-  CHECK(lb.lamps(t0 + 150) == (rest | L::lamp(2, 1)));
-  CHECK(lb.lamps(t0 + 300) == (rest | L::lamp(2, 2)));
-  CHECK(lb.lamps(t0 + 450) == (rest | L::lamp(1, 2)));
-  CHECK(lb.lamps(t0 + 600 + 450) == (rest | L::lamp(1, 2)));     // second turn
-  CHECK(lb.lamps(t0 + 1250) == rest);                             // gap: square dark
+  uint64_t sq = L::square(1, 1);
+  // Clockwise chase: TL, TR, BR, BL, twice; the rest of the board is dark
+  CHECK(lb.lamps(t0) == (L::lamp(1, 1)));
+  CHECK(lb.lamps(t0 + 150) == (L::lamp(2, 1)));
+  CHECK(lb.lamps(t0 + 300) == (L::lamp(2, 2)));
+  CHECK(lb.lamps(t0 + 450) == (L::lamp(1, 2)));
+  CHECK(lb.lamps(t0 + 600 + 450) == (L::lamp(1, 2)));     // second turn
+  CHECK(lb.lamps(t0 + 1250) == 0);                             // gap: square dark
   // Then two flashes of all four
-  CHECK(lb.lamps(t0 + 1700) == (rest | sq) && lb.lamps(t0 + 2100) == rest);
-  CHECK(lb.lamps(t0 + 2400) == (rest | sq) && lb.lamps(t0 + 2800) == rest);
+  CHECK(lb.lamps(t0 + 1700) == sq && lb.lamps(t0 + 2100) == 0);
+  CHECK(lb.lamps(t0 + 2400) == sq && lb.lamps(t0 + 2800) == 0);
   lb.update(0, t0 + 3000);
   CHECK(lb.probing() && lb.events().size() == 0);
   lb.update(0, t0 + L::probeDuration(2));
@@ -445,8 +445,8 @@ TEST(test_lightboard_probe_counts_and_animates) {
   // None right: chase, then dark for 5 s
   t0 = 10000;
   CHECK(lb.probe(2, 1, t0) == 0);
-  CHECK(lb.lamps(t0 + 1300) == (board & ~L::square(2, 1)));
-  CHECK(lb.lamps(t0 + 6000) == (board & ~L::square(2, 1)));
+  CHECK(lb.lamps(t0 + 1300) == 0);
+  CHECK(lb.lamps(t0 + 6000) == 0);
   CHECK(L::probeDuration(0) == 1200 + 500 + 5000);
   lb.update(0, t0 + L::probeDuration(0) - 1);
   CHECK(lb.probing());
@@ -467,7 +467,7 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   lb.enable(0, 0);
   lb.update(0, 500);
   drain(lb.events());
-  uint64_t board = lb.current();
+  CHECK(lb.current() != 0);   // the board has lit (wrong) lamps, none shown while aiming or scanning
   // Cursor: the 3x3 square at (1,0) blinks; off the grid is refused
   CHECK(!lb.setCursor(6, 0, 3, 1000) && lb.cursorSize() == 0);
   CHECK(lb.setCursor(1, 0, 3, 1000));
@@ -482,11 +482,11 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   // 3x3 probe at (1,0): lamps x 1..3, y 0..2 hold the 4 wrong ones -> 5 right; clears the cursor
   uint32_t t0 = 2000;
   CHECK(lb.probe(1, 0, t0, 3) == 5 && lb.cursorSize() == 0);
-  CHECK(lb.lamps(t0) == ((board & ~sq) | L::lamp(1, 0)));
-  CHECK(lb.lamps(t0 + 150 * 3) == ((board & ~sq) | L::lamp(3, 1)));     // 4th step: right side
-  CHECK(lb.lamps(t0 + 150 * 7) == ((board & ~sq) | L::lamp(1, 1)));     // 8th: left middle
+  CHECK(lb.lamps(t0) == (L::lamp(1, 0)));
+  CHECK(lb.lamps(t0 + 150 * 3) == (L::lamp(3, 1)));     // 4th step: right side
+  CHECK(lb.lamps(t0 + 150 * 7) == (L::lamp(1, 1)));     // 8th: left middle
   uint32_t fl = t0 + 150 * 8 * 2 + 500;
-  CHECK(lb.lamps(fl) == ((board & ~sq) | sq) && lb.lamps(fl + 400) == (board & ~sq));
+  CHECK(lb.lamps(fl) == sq && lb.lamps(fl + 400) == 0);
   CHECK(L::probeDuration(5, 3) == 2400 + 500 + 5 * 700);
   lb.update(0, t0 + L::probeDuration(5, 3));
   CHECK(!lb.probing());

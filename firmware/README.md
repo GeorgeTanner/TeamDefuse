@@ -144,7 +144,7 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
     or stays dark for 5 s if none do.
   * `CMD:FAULTS`: the whole board lights, a quarter-turn wedge sweeps round it twice, then
     only (up to) 4 wrong lamps, picked at random, blink 6 times.
-  * The rest of the board shows as normal during a scan. Reports `EVT:PROBE:<n>` at the
+  * The rest of the board stays dark from aiming until the scan ends, then shows as normal. Reports `EVT:PROBE:<n>` at the
     start and `EVT:PROBE_DONE` at the end (also when `DISABLE` or solving cuts it short;
     straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*` in
     `LightboardLogic.h`.

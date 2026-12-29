@@ -105,7 +105,7 @@ class SimLamps:
                     return self.sweep(t)
                 return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - 2 * self.FAULT_TURN - self.GAP) else set()
             sq = self.square(x, y, size)
-            on -= sq
+            on = set()                               # the rest of the board stays dark
             ring = self.RING[size]
             chase = self.STEP * len(ring) * self.TURNS
             if t < chase:

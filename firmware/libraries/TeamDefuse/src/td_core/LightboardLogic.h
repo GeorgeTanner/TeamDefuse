@@ -28,7 +28,7 @@
 //    5 s if none do.
 //  * Faults (CMD:FAULTS): the whole board lights, a loading-circle sweep goes round it
 //    twice, then only (up to) four wrong lamps, picked at random, blink.
-// The rest of the board keeps showing as normal during a probe. Each reports
+// The rest of the board stays dark from aiming until a probe ends. Each reports
 // EVT:PROBE:<n> at the start (n = lamps right, or wrong lamps shown) and EVT:PROBE_DONE at
 // the end (also when DISABLE or solving cuts it short).
 #pragma once
@@ -262,7 +262,7 @@ class LightboardLogic {
     uint32_t chase = (uint32_t)PROBE_STEP_MS * (probeSize_ == 3 ? 8 : 4) * PROBE_TURNS;
     if (t < chase) lit = chaseLamp((uint8_t)(t / PROBE_STEP_MS));
     else if (t >= chase + PROBE_GAP_MS) lit = flashes(sq, probeN_, t - chase - PROBE_GAP_MS);
-    return (current_ & ~sq) | lit;
+    return lit;                                   // the rest of the board stays dark
   }
 
   // Angle of each lamp round the board's centre, 0..255 clockwise from straight up.
