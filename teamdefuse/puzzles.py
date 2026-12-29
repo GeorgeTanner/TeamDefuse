@@ -44,7 +44,9 @@ class CodeEntry:
     solved: bool = False
     last_attempt: str = ""
     tried: set = field(default_factory=set)
-    repeat_until: float = 0.0        # "ALREADY ATTEMPTED" shown until then
+    repeat_until: float = 0.0        # repeat_text shown until then
+    repeat_text: str = "ALREADY ATTEMPTED"
+    secrets_used: set = field(default_factory=set)   # each secret word works once a game
     clue_armed: int | None = None    # a secret was entered: this character (0-based) of the next entry is checked
     secret_until: float = 0.0        # "ANALYSIS PRIMED" shown until then
     clue: tuple | None = None        # ((pos, correct), ...) checked in the last entry, in reveal order
@@ -167,33 +169,41 @@ class CodeEntry:
         return True
 
     def submit(self, now: float) -> bool | str | None:
-        """True = granted, False = denied, "repeat" = a wrong entry already tried (not
-        counted), "secret" = a secret word (not counted; one character of the next entry is checked),
-        None = nothing to submit / locked out."""
+        """True = granted, False = denied, "repeat" = a wrong entry already tried, or a secret
+        word already used (not counted), "secret" = a secret word (not counted; one character
+        of the next entry is checked), "primed" = a secret word while one is already waiting
+        (not used up), None = nothing to submit / locked out."""
         if not self.accepting(now) or not self.buffer.strip():
             return None
         self.clue = None
         self.last_check = None
         word = self.buffer.strip()
-        if word in self.secrets and not self.matches(self.buffer):
+        right = self.matches(self.buffer)
+        if word in self.secrets and not right:
             self.last_attempt = self.buffer
             self.buffer = ""
+            if word in self.secrets_used:
+                return self._repeat(now, "ALREADY USED")
+            if self.clue_armed is not None:          # one is already waiting: keep this one
+                self.secret_until = now + 1.5
+                return "primed"
+            self.secrets_used.add(word)
             self.clue_armed = self.secrets.index(word)
             self.secret_until = now + 1.5
             return "secret"
-        if self.clue_armed is not None and not self.matches(self.buffer):
+        if self.ignore_repeats and not right and self.key(self.buffer) in self.tried:
+            # Already tried: not counted, not logged, no "ACCESS DENIED" lockout, and a waiting
+            # check stays for the next new entry.
+            self.last_attempt = self.buffer
+            self.buffer = ""
+            return self._repeat(now, "ALREADY ATTEMPTED")
+        if self.clue_armed is not None and not right:
             pos, self.clue_armed = self.clue_armed, None
             self.clue = self._checks(word, pos)
             self.learn(word, self.clue)
             self.clue_at = now
             self.clue_until = now + (len(self.clue) - 1) * self.clue_step + self.clue_seconds
             self.last_check = self.clue
-        if self.ignore_repeats and not self.matches(self.buffer) and self.key(self.buffer) in self.tried:
-            # Already tried: not counted, not logged, no "ACCESS DENIED" lockout.
-            self.last_attempt = self.buffer
-            self.buffer = ""
-            self.repeat_until = now + min(1.0, self.lockout)
-            return "repeat"
         self.attempts += 1
         self.last_attempt = self.buffer
         if self.matches(self.buffer):
@@ -204,6 +214,11 @@ class CodeEntry:
         self.buffer = ""
         self.denied_until = now + self.lockout
         return False
+
+    def _repeat(self, now: float, text: str) -> str:
+        self.repeat_text = text
+        self.repeat_until = now + min(1.0, self.lockout)
+        return "repeat"
 
     def matches(self, guess: str) -> bool:
         if self.case_sensitive:   # exact, letter for letter (outer spaces ignored)

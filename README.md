@@ -81,7 +81,10 @@ python -m teamdefuse --sim --windowed --fast
      faded in a dim box if wrong (capitals count). While wrong, another random character is checked, up
      to 3 (`password.clue_max`): each is revealed in turn (`clue_step`), with the wrong ones
      blinking once. It stays up for `password.clue_seconds` or until typing, and the marks stay
-     on that entry in the password history.
+     on that entry in the password history. Each word works **once** a game ("ALREADY
+     USED" after that). While a check is waiting, a password already tried is refused
+     ("ALREADY ATTEMPTED") and the check waits for a new one; another secret word isn't
+     used up (the screen shows "ANALYSIS PRIMED" again).
    * **Password history:** every password submitted is logged. On the password keyboard,
      **Tab** shows / hides the list on the console, **Up/Down** switches between chronological
      (numbered, timestamped) and A-Z (each entry once, with how often it was tried), and

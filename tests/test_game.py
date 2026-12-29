@@ -909,3 +909,50 @@ def test_clue_memory_restores_from_snapshot(rig):
     r2.tick(1.5)
     assert r2.game.restore(snap)
     assert r2.game.password.known == known and known
+
+
+def test_secret_words_work_once(rig):
+    g = rig.to_running()
+    pw = g.password
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    g.password_text("Wrong1"); g.password_submit(); rig.tick(2)
+    assert g.password_log[-1][2] is not None
+    g.password_text("boomer"); g.password_submit()                    # used up
+    assert pw.clue_armed is None and pw.repeat_text == "ALREADY USED"
+    assert pw.repeat_until > g.now and pw.attempts == 1
+    rig.tick(2)
+    g.password_text("Wrong2"); g.password_submit()
+    assert g.password_log[-1][2] is None
+
+
+def test_secret_word_while_primed_is_not_used_up(rig):
+    g = rig.to_running()
+    pw = g.password
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    g.password_text("toned"); g.password_submit(); rig.tick(2)       # already primed
+    assert pw.clue_armed == 0 and "toned" not in pw.secrets_used
+    g.password_text("Wrong1"); g.password_submit(); rig.tick(2)
+    assert g.password_log[-1][2][0][0] == 0                           # boomer's character
+    g.password_text("toned"); g.password_submit()                     # still available
+    assert pw.clue_armed == 1
+
+
+def test_repeat_entry_while_primed_is_refused_and_keeps_the_check(rig):
+    g = rig.to_running()
+    pw = g.password
+    g.password_text("Wrong1"); g.password_submit(); rig.tick(2)
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    g.password_text("Wrong1"); g.password_submit()                    # tried before
+    assert pw.clue is None and pw.clue_armed == 0 and pw.repeat_text == "ALREADY ATTEMPTED"
+    assert len(g.password_log) == 1
+    rig.tick(2)
+    g.password_text("Wrong2"); g.password_submit()                    # the check goes here
+    assert pw.clue is not None and g.password_log[-1][1:] == ("Wrong2", pw.clue)
+    assert g.password_history()[-1][2] == list(pw.clue)
+
+
+def test_used_secrets_survive_a_restore(rig):
+    g = rig.to_running()
+    g.password_text("boomer"); g.password_submit(); rig.tick(2)
+    snap = g.snapshot()
+    assert snap["secrets_used"] == ["boomer"] and snap["clue_armed"] == 0

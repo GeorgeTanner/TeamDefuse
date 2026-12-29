@@ -886,6 +886,10 @@ class Game:
             self._log("Password analysis primed")
             self._say("password_secret", "low")
             return
+        if res == "primed":              # a check is already waiting: this word isn't used up
+            self.ann.sfx("blip")
+            self._emit("secret", attempt=self.password.last_attempt, primed=True)
+            return
         if self.password.clue is not None:
             self._emit("clue", attempt=self.password.last_attempt,
                        checks=[list(c) for c in self.password.clue])
@@ -1130,6 +1134,8 @@ class Game:
             "modules": {n: {"state": m.state.value, "hints": m.hints_given} for n, m in self.modules.items()},
             "captcha_index": self.captcha.index,
             "password_log": self.password_log[-200:],
+            "secrets_used": sorted(self.password.secrets_used),
+            "clue_armed": self.password.clue_armed,
             "simon": self.simon.value, "simon_runs": self.simon_runs, "simon_due": self.simon_due,
             "simon_repeat_pending": self.simon_repeat_pending,
             "slot_locked": self.slot_locked, "warned": sorted(self.warned),
@@ -1162,6 +1168,9 @@ class Game:
         self.password.tried = {self.password.key(txt) for _t, txt, _c in self.password_log}
         for _t, txt, checks in self.password_log:       # what earlier clues already revealed
             self.password.learn(txt.strip(), checks)
+        self.password.secrets_used = set(snap.get("secrets_used", []))
+        armed = snap.get("clue_armed")
+        self.password.clue_armed = int(armed) if armed is not None else None
         for n, d in snap["modules"].items():
             if n in self.modules:
                 m = self.modules[n]

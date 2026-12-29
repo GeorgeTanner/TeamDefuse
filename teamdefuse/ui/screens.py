@@ -516,7 +516,7 @@ class Renderer:
             if self.blink(now, 3):
                 self.t(surf, denied_text, field.center, 50, th.alert, "center")
         elif repeat:
-            msg = "ALREADY ATTEMPTED"
+            msg = getattr(entry, "repeat_text", "ALREADY ATTEMPTED")
             size = min(30, int(30 * (field.width - 40) / max(1.0, self.th.width(msg, 30, "timer"))))
             self.t(surf, msg, field.center, size, th.warn, "center", face="timer")
         else:

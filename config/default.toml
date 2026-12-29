@@ -87,6 +87,8 @@ ignore_repeats  = true            # re-entering a wrong phrase already tried is 
 # checks character N of the NEXT entry: filled green if right, faded in a dim box if wrong. While wrong,
 # another (random) character is checked too, up to clue_max; each is revealed in turn, the
 # wrong ones blinking once. The marks also stay on that entry in the password history.
+# Each word works once a game. While a check is waiting, a password already tried is
+# refused and the check waits for a new one.
 secrets         = ["boomer",       # character 1
                    "toned",        # character 2
                    "redwire",      # character 3
