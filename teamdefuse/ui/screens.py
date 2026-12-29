@@ -840,6 +840,13 @@ class Renderer:
         self.line(surf, th.faint, (c[0], c[1] - rad), (c[0], c[1] + rad), 1)
         a = now * 2.2                                   # clockwise on screen (y grows down)
         two_pi = 2 * math.pi
+        # The sweep: a filled wedge fading behind the arm (drawn first, the lamps go on top)
+        steps, tail = 16, 0.9
+        for k in range(steps, 0, -1):
+            a0, a1 = a - tail * k / steps, a - tail * (k - 1) / steps
+            col = _mix(th.panel, th.fg, 0.38 * (1 - (k - 1) / steps) ** 1.6)
+            self.polygon(surf, col, [c] + [(c[0] + rad * math.cos(t), c[1] + rad * math.sin(t))
+                                           for t in (a0, (a0 + a1) / 2, a1)])
         prev = self._radar_angle
         swept = two_pi if prev is None or a < prev or a - prev >= two_pi else a - prev
         self._radar_angle = a
@@ -856,13 +863,10 @@ class Renderer:
                 self.circle(surf, _mix(th.panel, th.fg, glow), p, 4.6)
             else:
                 self.circle(surf, _mix(th.panel, th.fg, 0.35), p, 4.4, 1)
-        for k in range(10):     # the sweep and its fading tail
-            aa = a - k * 0.05
-            self.line(surf, _mix(th.panel, th.fg, 1 - k / 10), c,
-                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2)
+        self.line(surf, th.fg, c, (c[0] + rad * math.cos(a), c[1] + rad * math.sin(a)), 2)   # the arm
         # The bank: five segments clockwise from the top, lit up to the current chain
         seg = two_pi / BANK_MAX
-        ring = pygame.Rect(c[0] - rad - 10, c[1] - rad - 10, 2 * rad + 20, 2 * rad + 20)
+        r0, r1 = rad + 6, rad + 11
         for i in range(BANK_MAX):
             if not cp.can_bank:
                 colr = _mix(th.panel, th.faint, 0.6)
@@ -870,8 +874,12 @@ class Renderer:
                 colr = th.warn if cp.full and self.blink(now, 0.8) else th.fg
             else:
                 colr = th.faint
-            a1 = math.pi / 2 - i * seg - 0.06               # pygame arcs run anticlockwise
-            self.arc(surf, colr, ring, a1 - seg + 0.12, a1, 5)
+            # a solid band (thick pygame arcs leave holes), clockwise from the top
+            t0, t1 = -math.pi / 2 + i * seg + 0.05, -math.pi / 2 + (i + 1) * seg - 0.05
+            ts = [t0 + (t1 - t0) * j / 24 for j in range(25)]
+            pts = [(c[0] + r1 * math.cos(t), c[1] + r1 * math.sin(t)) for t in ts] + \
+                  [(c[0] + r0 * math.cos(t), c[1] + r0 * math.sin(t)) for t in reversed(ts)]
+            self.polygon(surf, colr, pts)
 
     def _captcha_list(self, surf, cp, q, area: pygame.Rect):
         """A text question: the answers as a list of lamps in the button colours."""
