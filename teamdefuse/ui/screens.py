@@ -829,15 +829,15 @@ class Renderer:
         self.t(surf, "TURN KEY TO SCAN", (area.left, by), 20, th.warn if self.blink(now, 1.2) else th.dim,
                "bottomleft")
 
-    # Lightboard lamp colours on the radar: top row blue, middle rows amber, bottom row red.
-    RADAR_ROWS = [(70, 140, 255)] + [(255, 170, 40)] * 5 + [(255, 60, 45)]
-
     def _radar(self, surf, c, rad, now: float, cp, lamps: int | None):
-        """A radar sweep over the Lightboard: its 56 lamps (empty circle = off), each one
-        refreshed only as the sweep passes over it, glowing brightest just after."""
+        """A radar sweep over the Lightboard: its 56 lamps in green (empty circle = off), each
+        refreshed only as the sweep passes over it, glowing brightest just after. The five
+        segments round it are the bank: one lit per right answer in the current chain."""
         th = self.th
-        for k in (1.0, 0.66):
+        for k in (1.0, 0.7, 0.4):                       # the radar background
             self.circle(surf, th.faint, c, rad * k, 1)
+        self.line(surf, th.faint, (c[0] - rad, c[1]), (c[0] + rad, c[1]), 1)
+        self.line(surf, th.faint, (c[0], c[1] - rad), (c[0], c[1] + rad), 1)
         a = now * 2.2                                   # clockwise on screen (y grows down)
         two_pi = 2 * math.pi
         prev = self._radar_angle
@@ -851,25 +851,27 @@ class Renderer:
             if (ang - (prev or 0.0)) % two_pi <= swept:   # the sweep passed it: show its state now
                 self._radar_lamps[i] = (bool(lamps is not None and lamps >> i & 1), now)
             on, t = self._radar_lamps.get(i, (False, now))
-            base = self.RADAR_ROWS[row]
             if on:
                 glow = 0.55 + 0.45 * math.exp(-(now - t) * 1.2)
-                self.circle(surf, _mix(th.panel, base, glow), p, 4.6)
+                self.circle(surf, _mix(th.panel, th.fg, glow), p, 4.6)
             else:
-                self.circle(surf, _mix(th.panel, base, 0.45), p, 4.4, 1)
-        for k in range(14):     # the sweep and its fading tail
-            aa = a - k * 0.04
-            self.line(surf, _mix(th.panel, th.fg, (1 - k / 14) * 0.8), c,
-                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2 if k == 0 else 1)
-        n = len(cp.questions)
-        seg = two_pi / max(1, n)
-        ring = pygame.Rect(c[0] - rad - 8, c[1] - rad - 8, 2 * rad + 16, 2 * rad + 16)
-        for i in range(n):
-            if i < len(cp.results):
-                colr = th.fg if cp.results[i] else th.alert
+                self.circle(surf, _mix(th.panel, th.fg, 0.35), p, 4.4, 1)
+        for k in range(10):     # the sweep and its fading tail
+            aa = a - k * 0.05
+            self.line(surf, _mix(th.panel, th.fg, 1 - k / 10), c,
+                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2)
+        # The bank: five segments clockwise from the top, lit up to the current chain
+        seg = two_pi / BANK_MAX
+        ring = pygame.Rect(c[0] - rad - 10, c[1] - rad - 10, 2 * rad + 20, 2 * rad + 20)
+        for i in range(BANK_MAX):
+            if not cp.can_bank:
+                colr = _mix(th.panel, th.faint, 0.6)
+            elif i < cp.chain:
+                colr = th.warn if cp.full and self.blink(now, 0.8) else th.fg
             else:
-                colr = th.warn if i == cp.index else th.faint
-            self.arc(surf, colr, ring, i * seg + 0.05, (i + 1) * seg - 0.05, 4)
+                colr = th.faint
+            a1 = math.pi / 2 - i * seg - 0.06               # pygame arcs run anticlockwise
+            self.arc(surf, colr, ring, a1 - seg + 0.12, a1, 5)
 
     def _captcha_list(self, surf, cp, q, area: pygame.Rect):
         """A text question: the answers as a list of lamps in the button colours."""

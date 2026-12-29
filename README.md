@@ -124,9 +124,9 @@ python -m teamdefuse --sim --windowed --fast
 
      * The screen shows the question (text answers as lamps in the button colours, or a
        picture grid), the score, the bank ladder, and a **radar of the Lightboard**: its 56
-       lamps (top row blue, middle rows amber, bottom row red; an empty circle is off), each
-       refreshed only as the sweep passes over it. The ring round it has one segment per
-       question (green right, red wrong, amber current). The Lightboard reports its lamps
+       lamps in green (an empty circle is off), each refreshed only as the sweep passes over
+       it. The five segments round it are the bank: one lights per right answer in the
+       current chain (they blink amber when it's full, and go dark once the bank is closed). The Lightboard reports its lamps
        with `LAMPS:<hex>`; the radar never shows the clue animations.
      * **Passing:** a round ends when every question has been asked and nothing is left to
        bank. With at least 75% right (`captcha.pass_ratio`; 15 of the 20 demo questions) it's
