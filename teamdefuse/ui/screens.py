@@ -12,6 +12,7 @@ Screen rules carried over from the design notes:
 """
 from __future__ import annotations
 
+import logging
 import math
 import random
 
@@ -27,6 +28,12 @@ ORDER = ["PASSWORD", "LIGHTBOARD", "RADIO", "CAPTCHA", "SIMON", "WIRES"]
 GLYPHS = "#%&@$*!?/\\<>=+~^"
 CONSOLE = pygame.Rect(326, 178, 622, 350)
 BRAND = "TEAMDEFUSE"
+log = logging.getLogger(__name__)
+
+
+def _mix(a, b, t: float):
+    """Colour a blended towards b by t (0..1)."""
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 INTRO_LINES = [
     ("INCOMING TRANSMISSION", "warn"),
@@ -70,7 +77,7 @@ class Renderer:
         self._qr_cache: dict = {}
         self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
         self.wrong_style = str(cfg.get_path("password.wrong_style", "ghost"))
-        self._typed = 0           # characters typed on the intro screen (typing sound)
+        self._pic_cache: dict = {}  # CAPTCHA picture tiles, scaled        self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
     # ------------------------------------------------------------------ scaling helpers
@@ -705,41 +712,149 @@ class Renderer:
         return frame.bottom + 20
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
+        """The CAPTCHA as an identity scan: a radar sweeping on the left (one ring segment
+        per question: done / current / to come), the question and answers on the right.
+        Picture questions show a grid of pictures instead, like an online CAPTCHA."""
         th = self.th
         cp = game.captcha
         q = cp.current
-        self.box(surf, r, title=f"IDENTITY VERIFICATION {cp.index + 1}/{len(cp.questions)}")
+        n = len(cp.questions)
+        self.box(surf, r, title=f"IDENTITY SCAN  //  STAGE {min(cp.index + 1, n)} OF {n}")
         if q is None:
             return
-        y = r.top + 30
-        for line in th.wrap(q.text, 30, r.width - 48):
-            self.t(surf, line, (r.left + 24, y), 30, th.hi)
-            y += 34
-        y += 18
-        colw = (r.width - 48) // 2
-        for i, opt in enumerate(q.options):
-            cx = r.left + 24 + (i % 2) * colw
-            cy = y + (i // 2) * 56
-            name = cp.buttons[i] if i < len(cp.buttons) else "?"
-            sw = pygame.Rect(cx, cy + 4, 30, 30)
-            chosen = cp.selected == i
-            if chosen:      # the selected answer: boxed, waiting for the key
-                box = pygame.Rect(cx - 8, cy - 4, colw - 16, 46)
-                self.fill(surf, th.faint, box)
-                self.outline(surf, th.hi, box, 2)
-            self.fill(surf, BUTTON_COLOURS.get(name.upper(), th.fg), sw)
-            self.outline(surf, th.hi, sw, 1)
-            self.t(surf, opt, (cx + 44, cy), 32, th.hi if chosen else th.fg)
-        prompt_y = r.bottom - (48 if cp.revealed else 18)
-        if cp.selected is None:
-            self.t(surf, "PRESS A BUTTON TO SELECT AN ANSWER", (r.left + 24, prompt_y), 20, th.dim,
-                   "bottomleft", glow=False)
-        else:   # pulses, never vanishes
-            self.t(surf, "TURN KEY TO CONFIRM", (r.left + 24, prompt_y), 24,
+        pics = q.pictures
+        rad = 74 if pics else 88
+        c = (r.left + (104 if pics else 120), r.top + (140 if pics else 150))
+        self._radar(surf, c, rad, now, n, cp.index)
+        self.t(surf, "SUBJECT", (c[0], c[1] + rad + 18), 14, th.dim, "midtop", glow=False)
+        self.t(surf, "UNVERIFIED", (c[0], c[1] + rad + 34), 20, th.warn if self.blink(now, 0.8) else th.dim,
+               "midtop")
+        if cp.revealed:                             # decrypted pieces, under the radar
+            y = c[1] + rad + 68
+            self.t(surf, "DECRYPTED", (c[0], y), 13, th.dim, "midtop", glow=False, face="timer")
+            for k, rev in enumerate(cp.revealed):
+                self.t(surf, rev, (c[0], y + 18 + k * 18), 16, th.warn, "midtop", glow=False)
+        x0 = r.left + (212 if pics else 250)
+        if pics:
+            self._captcha_pictures(surf, cp, q, now, pygame.Rect(x0, r.top + 22, r.right - 20 - x0, r.height - 62))
+        else:
+            self._captcha_list(surf, cp, q, pygame.Rect(x0, r.top + 28, r.right - 24 - x0, r.height - 60))
+        by = r.bottom - 22
+        if cp.selected is not None:
+            self.t(surf, "MATCH SELECTED  //  TURN KEY TO CONFIRM", (x0, by), 18,
                    th.warn if self.blink(now, 1.2) else th.dim, "bottomleft")
-        if cp.revealed:
-            self.t(surf, "DECRYPTED: " + "  |  ".join(cp.revealed), (r.left + 24, r.bottom - 14), 20, th.warn,
-                   "bottomleft", glow=False)
+        else:
+            self.t(surf, "AWAITING INPUT  //  PRESS A BUTTON", (x0, by), 18, th.dim, "bottomleft", glow=False)
+
+    def _radar(self, surf, c, rad, now: float, n: int, index: int):
+        th = self.th
+        for k in (1.0, 0.7, 0.4):
+            self.circle(surf, th.faint, c, rad * k, 1)
+        self.line(surf, th.faint, (c[0] - rad, c[1]), (c[0] + rad, c[1]), 1)
+        self.line(surf, th.faint, (c[0], c[1] - rad), (c[0], c[1] + rad), 1)
+        a = now * 2.2
+        for k in range(10):     # the sweep and its fading tail
+            aa = a - k * 0.05
+            self.line(surf, _mix(th.panel, th.fg, 1 - k / 10), c,
+                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2)
+        seg = 2 * math.pi / max(1, n)
+        ring = pygame.Rect(c[0] - rad - 10, c[1] - rad - 10, 2 * rad + 20, 2 * rad + 20)
+        for i in range(n):
+            col = th.fg if i < index else th.warn if i == index else th.faint
+            self.arc(surf, col, ring, i * seg + 0.08, (i + 1) * seg - 0.08, 4)
+
+    def _captcha_list(self, surf, cp, q, area: pygame.Rect):
+        """A text question: the answers as a list of lamps in the button colours."""
+        th = self.th
+        y = area.top
+        for line in th.wrap(q.text, 26, area.width):
+            self.t(surf, line, (area.left, y), 26, th.hi)
+            y += 30
+        y += 14
+        for i, opt in enumerate(q.options):
+            name = cp.buttons[i] if i < len(cp.buttons) else "?"
+            col = BUTTON_COLOURS.get(name.upper(), th.fg)
+            row = pygame.Rect(area.left, y + i * 44, area.width, 36)
+            chosen = cp.selected == i
+            self.circle(surf, col if chosen else _mix(th.panel, col, 0.45), (row.left + 14, row.centery), 10)
+            if chosen:
+                self.circle(surf, th.hi, (row.left + 14, row.centery), 14, 2)
+                self.outline(surf, th.hi, row, 1)
+            self.t(surf, opt, (row.left + 38, row.centery), 28, th.hi if chosen else th.fg, "midleft")
+
+    def _captcha_pictures(self, surf, cp, q, now: float, area: pygame.Rect):
+        """A picture question, like an online CAPTCHA: a header bar with the question, then a
+        2x2 grid of pictures (one per button, or one picture cut into four squares). Each tile
+        has its button colour along the top; the picked one shrinks and gets a tick."""
+        th = self.th
+        lines = th.wrap(q.text, 22, area.width - 24)[:2]
+        head = pygame.Rect(area.left, area.top, area.width, 22 + 24 * len(lines))
+        self.fill(surf, th.fg, head)
+        self.t(surf, "SELECT THE TILE", (head.left + 12, head.top + 6), 13, th.bg, glow=False, face="timer")
+        for k, line in enumerate(lines):
+            self.t(surf, line, (head.left + 12, head.top + 20 + 24 * k), 22, th.bg, glow=False)
+        gap = 6
+        grid = pygame.Rect(area.left, head.bottom + gap, area.width, area.bottom - head.bottom - gap)
+        tw, tt = (grid.width - gap) // 2, (grid.height - gap) // 2
+        tiles = [pygame.Rect(grid.left + (i % 2) * (tw + gap), grid.top + (i // 2) * (tt + gap), tw, tt)
+                 for i in range(min(4, len(q.options)))]
+        for i, tile in enumerate(tiles):
+            name = cp.buttons[i] if i < len(cp.buttons) else "?"
+            col = BUTTON_COLOURS.get(name.upper(), th.fg)
+            chosen = cp.selected == i
+            inner = tile.inflate(-16, -16) if chosen else tile   # online CAPTCHAs shrink the picked tile
+            self.fill(surf, th.bg, tile)
+            pic = self._captcha_tile(q, i, inner.size, grid.size, (tw, tt), gap)
+            if pic is not None:
+                surf.blit(pic, self.R(inner))
+            else:
+                self.fill(surf, th.faint, inner)
+                self.t(surf, "NO IMAGE", inner.center, 16, th.dim, "center", glow=False)
+            self.fill(surf, col, (inner.left, inner.top, inner.width, 6))
+            if chosen:
+                self.outline(surf, th.hi, tile, 2)
+                cc = (tile.left + 13, tile.top + 13)
+                self.circle(surf, th.fg, cc, 11)
+                self.line(surf, th.bg, (cc[0] - 5, cc[1]), (cc[0] - 1, cc[1] + 4), 2.5)
+                self.line(surf, th.bg, (cc[0] - 1, cc[1] + 4), (cc[0] + 6, cc[1] - 4), 2.5)
+
+    def _captcha_tile(self, q, i: int, size, grid_size, tile_size, gap: int):
+        """Picture i of a question, scaled (and cropped) to fill size, in native pixels. With
+        one split picture, tile i is its i-th square (left to right, top to bottom)."""
+        key = (q.text, i, tuple(size))
+        if key in self._pic_cache:
+            return self._pic_cache[key]
+        out = None
+        try:
+            if q.images:
+                if i < len(q.images):
+                    out = self._cover(self._load_pic(q.images[i]), self.R((0, 0, *size)).size)
+            else:
+                whole = self._cover(self._load_pic(q.image), self.R((0, 0, *grid_size)).size)
+                tw, tt = self.R((0, 0, *tile_size)).size
+                g = self.P(gap)
+                sq = whole.subsurface((i % 2) * (tw + g), (i // 2) * (tt + g), tw, tt)
+                out = pygame.transform.smoothscale(sq, self.R((0, 0, *size)).size)
+        except (pygame.error, FileNotFoundError, ValueError) as e:
+            log.warning("captcha picture %s: %s", q.images[i] if q.images and i < len(q.images) else q.image, e)
+            out = None
+        self._pic_cache[key] = out
+        return out
+
+    @staticmethod
+    def _load_pic(name: str) -> pygame.Surface:
+        path = ASSET_DIR / "images" / "captcha" / name
+        return pygame.image.load(str(path)).convert() if pygame.display.get_surface() \
+            else pygame.image.load(str(path))
+
+    @staticmethod
+    def _cover(img: pygame.Surface, size) -> pygame.Surface:
+        """Scale to fill size, cropping the overflow evenly (like CSS object-fit: cover)."""
+        w, h = size
+        k = max(w / img.get_width(), h / img.get_height())
+        s = pygame.transform.smoothscale(img, (max(w, round(img.get_width() * k)), max(h, round(img.get_height() * k))))
+        x, y = (s.get_width() - w) // 2, (s.get_height() - h) // 2
+        return s.subsurface((x, y, w, h)).copy()
 
     def draw_history(self, surf, game: Game, now: float, r: pygame.Rect):
         """Previous password entries in two columns of ten, chronological or alphabetical.

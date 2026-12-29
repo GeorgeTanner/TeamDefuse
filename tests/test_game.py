@@ -956,3 +956,16 @@ def test_used_secrets_survive_a_restore(rig):
     g.password_text("boomer"); g.password_submit(); rig.tick(2)
     snap = g.snapshot()
     assert snap["secrets_used"] == ["boomer"] and snap["clue_armed"] == 0
+
+
+def test_captcha_picture_questions_answer_with_button_colours():
+    from teamdefuse.puzzles import CaptchaPuzzle
+    cp = CaptchaPuzzle.from_config(load_config())
+    pics = [q for q in cp.questions if q.pictures]
+    assert {bool(q.images) for q in pics} == {True, False}          # both kinds in the demo
+    for q in pics:
+        assert q.options == cp.buttons[:4] and q.answer in q.options
+    from teamdefuse.config import ASSET_DIR
+    for q in pics:
+        for name in q.images or [q.image]:
+            assert (ASSET_DIR / "images" / "captcha" / name).is_file(), name

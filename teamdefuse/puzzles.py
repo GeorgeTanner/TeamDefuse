@@ -239,6 +239,12 @@ class CaptchaQuestion:
     options: list[str]
     answer: str
     reveal: str = ""
+    images: list[str] = field(default_factory=list)   # picture question: one picture per button
+    image: str = ""                                   # picture question: one picture split into 2x2 squares
+
+    @property
+    def pictures(self) -> bool:
+        return bool(self.images or self.image)
 
 
 @dataclass
@@ -252,16 +258,17 @@ class CaptchaPuzzle:
 
     @classmethod
     def from_config(cls, cfg) -> "CaptchaPuzzle":
-        qs = [
-            CaptchaQuestion(
-                text=str(q["text"]),
-                options=[str(o) for o in q["options"]],
-                answer=str(q["answer"]),
-                reveal=str(q.get("reveal", "")),
-            )
-            for q in cfg.get_path("captcha.questions", [])
-        ]
-        return cls(questions=qs, buttons=list(cfg.get_path("captcha.buttons", ["RED", "GREEN"])))
+        buttons = list(cfg.get_path("captcha.buttons", ["RED", "GREEN"]))
+        qs = []
+        for q in cfg.get_path("captcha.questions", []):
+            images = [str(i) for i in q.get("images", [])]
+            image = str(q.get("image", ""))
+            # Picture questions answer with the button colour unless options are given.
+            n = len(images) if images else 4 if image else 0
+            options = [str(o) for o in q.get("options", buttons[:n] if n else [])]
+            qs.append(CaptchaQuestion(text=str(q["text"]), options=options, answer=str(q["answer"]),
+                                      reveal=str(q.get("reveal", "")), images=images, image=image))
+        return cls(questions=qs, buttons=buttons)
 
     @property
     def solved(self) -> bool:

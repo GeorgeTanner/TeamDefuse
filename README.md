@@ -115,6 +115,14 @@ python -m teamdefuse --sim --windowed --fast
        ANSWER".
      * Each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from the
        Lightboard.
+     * On screen it's an **identity scan**: a radar on the left with one ring segment per
+       question (done / current / to come), and the decrypted pieces under it.
+     * **Picture questions** look like online CAPTCHAs: a "SELECT THE TILE" bar and a 2x2
+       grid of pictures, one per button (top left red, top right green, bottom left blue,
+       bottom right yellow). The picked tile shrinks and gets a tick. Use
+       `images = [4 files]` for one picture per tile, or `image = "file"` for one picture cut
+       into four squares; the answer is the button colour. Pictures go in
+       `assets/images/captcha/` (the ones there are placeholders).
 5. **Simon (self-destruct):**
    * **DO NOT PUSH** before Simon has run: forfeit, full run now, and a shorter punishment
      run comes back at the scheduled time.
