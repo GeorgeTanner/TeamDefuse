@@ -821,17 +821,12 @@ class Renderer:
         self.t(surf, name, (area.left, area.top + 18), 34, th.hi)
         by = area.bottom
         if cp.scan == "running":
-            self.t(surf, "TRANSMITTING TO LIGHTBOARD", (area.left, area.top + 78), 20, th.fg)
-            self.t(surf, "WATCH THE LIGHTBOARD", (area.left, by), 20, th.warn if self.blink(now, 0.6) else th.dim,
-                   "bottomleft")
             return
         if not cp.scan_size:                           # a fault scan cut short by Simon
             self.t(surf, "TURN KEY TO RUN IT", (area.left, by), 20, th.warn if self.blink(now, 1.0) else th.dim,
                    "bottomleft")
             return
-        self.t(surf, "AIM THE BLINKING SQUARE", (area.left, area.top + 74), 20, th.fg)
-        self.t(surf, "ON THE LIGHTBOARD", (area.left, area.top + 98), 20, th.fg)
-        ly = area.top + 142
+        ly = area.top + 92
         dirs = ((-1, 0, "LEFT"), (1, 0, "RIGHT"), (0, -1, "UP"), (0, 1, "DOWN"))
         for i, (dx, dy, word) in enumerate(dirs):
             bname = cp.buttons[i] if i < len(cp.buttons) else "?"

@@ -50,6 +50,7 @@ class SimLamps:
         self.wrong = set(rnd.sample([(c, r) for r in range(self.ROWS) for c in range(self.COLS)], 9))
         self.cursor: tuple[int, int, int] | None = None     # x, y, size
         self.cursor_at = 0.0
+        self.cursor_sweep_at = 0.0
         self.probe: tuple[int, int, int, int, float] | None = None   # x, y, size (0 faults), n, start
         self.faults: set = set()
         self.rnd = rnd
@@ -101,14 +102,7 @@ class SimLamps:
                     return {(c, r) for r in range(self.ROWS) for c in range(self.COLS)}
                 t -= self.FAULT_LIT
                 if t < 2 * self.FAULT_TURN:
-                    arm = (t % self.FAULT_TURN) / self.FAULT_TURN * 2 * math.pi
-                    out = set()
-                    for r in range(self.ROWS):
-                        for c in range(self.COLS):
-                            a = math.atan2(c - 3.5, -(r - 3.0)) % (2 * math.pi)
-                            if (arm - a) % (2 * math.pi) < math.pi / 2:
-                                out.add((c, r))
-                    return out
+                    return self.sweep(t)
                 return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - 2 * self.FAULT_TURN - self.GAP) else set()
             sq = self.square(x, y, size)
             on -= sq
@@ -120,13 +114,31 @@ class SimLamps:
             elif self._flashes(n, t - chase - self.GAP):
                 on |= sq
             return on
-        if self.cursor:
+        if self.cursor:                          # aiming: sweep, then only the cursor blinks
+            if now - self.cursor_sweep_at < 2 * self.FAULT_TURN:
+                return self.sweep(now - self.cursor_sweep_at)
             x, y, size = self.cursor
-            sq = self.square(x, y, size)
-            on -= sq
-            if int((now - self.cursor_at) / self.CURSOR_BLINK) % 2 == 0:
-                on |= sq
+            return self.square(x, y, size) if int((now - self.cursor_at) / self.CURSOR_BLINK) % 2 == 0 else set()
         return on
+
+    def sweep(self, t: float) -> set:
+        """A quarter-turn wedge going round the whole board, clockwise from the top."""
+        arm = (t % self.FAULT_TURN) / self.FAULT_TURN * 2 * math.pi
+        out = set()
+        for r in range(self.ROWS):
+            for c in range(self.COLS):
+                a = math.atan2(c - 3.5, -(r - 3.0)) % (2 * math.pi)
+                if (arm - a) % (2 * math.pi) < math.pi / 2:
+                    out.add((c, r))
+        return out
+
+    def set_cursor(self, x: int, y: int, size: int, now: float) -> None:
+        if size not in (2, 3):
+            self.cursor = None
+            return
+        if self.cursor is None:
+            self.cursor_sweep_at = now           # newly shown: sweep the board first
+        self.cursor, self.cursor_at = (x, y, size), now
 
 
 class SimModule:
@@ -170,10 +182,7 @@ class SimModule:
             except ValueError:
                 return []
             if m.arg(0) == "CURSOR":
-                if len(args) == 3 and args[2] in (2, 3):
-                    lamps.cursor, lamps.cursor_at = (args[0], args[1], args[2]), self.now
-                else:
-                    lamps.cursor = None
+                lamps.set_cursor(*(args + [0, 0, 0])[:3], self.now)
                 return []
             if not self.enabled or self.state == "SOLVED":
                 return ["EVT:PROBE_DONE"]

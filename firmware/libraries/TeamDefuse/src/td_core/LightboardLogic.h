@@ -18,8 +18,10 @@
 // where it was.
 //
 // CAPTCHA clues (the Q banks answers and sends these; the clue is only ever shown here):
-//  * Cursor (CMD:CURSOR:<x>:<y>:<size>, size 2 or 3, 0 = off): the size x size square with
-//    top left lamp (x, y) blinks so the players can see where they're aiming.
+//  * Cursor (CMD:CURSOR:<x>:<y>:<size>, size 2 or 3, 0 = off): when it first appears, a
+//    loading-circle sweep goes round the whole board twice; then the board goes dark except
+//    the size x size square with top left lamp (x, y), which blinks while the players aim.
+//    Moving it restarts the blink so it shows straight away.
 //  * Probe (CMD:PROBE:<x>:<y>:<size>): that square runs a "scan": its outer lamps chase
 //    clockwise like a loading circle for two turns, then the whole square flashes once per
 //    lamp in it that matches the target (counted when the probe starts), or stays dark for
@@ -133,6 +135,7 @@ class LightboardLogic {
       return true;
     }
     if (!fits(x, y, size)) return false;
+    if (!cursorSize_) cursorSweepAt_ = now;       // newly shown: sweep the board first
     cursorX_ = x;
     cursorY_ = y;
     cursorSize_ = size;
@@ -207,9 +210,10 @@ class LightboardLogic {
       case Phase::Playing:
         if (probing_) return probeSize_ ? probeLamps(now) : faultLamps(now);
         if (cursorSize_) {
-          uint64_t sq = square(cursorX_, cursorY_, cursorSize_);
+          uint32_t t = now - cursorSweepAt_;
+          if (t < 2UL * FAULT_TURN_MS) return sweepLamps(t);
           bool on = ((now - cursorAt_) / CURSOR_BLINK_MS) % 2 == 0;
-          return (current_ & ~sq) | (on ? sq : 0);
+          return on ? square(cursorX_, cursorY_, cursorSize_) : 0;   // the rest of the board dark
         }
         return current_;
       case Phase::SolvedAnim: return ((now - since_) / 250) % 2 == 0 ? lampMask() : 0;
@@ -277,19 +281,23 @@ class LightboardLogic {
     return table[i];
   }
 
+  // A loading-circle sweep round the whole board: a quarter-turn wedge, one turn per
+  // FAULT_TURN_MS, t ms in.
+  static uint64_t sweepLamps(uint32_t t) {
+    uint8_t arm = (uint8_t)((t % FAULT_TURN_MS) * 256UL / FAULT_TURN_MS);
+    uint64_t lit = 0;
+    for (uint8_t i = 0; i < LAMPS; i++)
+      if ((uint8_t)(arm - lampAngle(i)) < 64) lit |= bit64(i);
+    return lit;
+  }
+
   // Faults: whole board lit, then a loading-circle sweep (a quarter-turn wedge) goes round
   // twice, a gap, then only the chosen wrong lamps blink.
   uint64_t faultLamps(uint32_t now) const {
     uint32_t t = now - probeAt_;
     if (t < FAULT_LIT_MS) return lampMask();
     t -= FAULT_LIT_MS;
-    if (t < 2UL * FAULT_TURN_MS) {
-      uint8_t arm = (uint8_t)((t % FAULT_TURN_MS) * 256UL / FAULT_TURN_MS);
-      uint64_t lit = 0;
-      for (uint8_t i = 0; i < LAMPS; i++)
-        if ((uint8_t)(arm - lampAngle(i)) < 64) lit |= bit64(i);
-      return lit;
-    }
+    if (t < 2UL * FAULT_TURN_MS) return sweepLamps(t);
     t -= 2UL * FAULT_TURN_MS;
     if (t < PROBE_GAP_MS) return 0;
     return flashes(faultMask_, FAULT_BLINKS, t - PROBE_GAP_MS);
@@ -317,7 +325,7 @@ class LightboardLogic {
   bool probing_ = false;
   uint8_t probeX_ = 0, probeY_ = 0, probeSize_ = 2;
   uint8_t cursorX_ = 0, cursorY_ = 0, cursorSize_ = 0;
-  uint32_t cursorAt_ = 0;
+  uint32_t cursorAt_ = 0, cursorSweepAt_ = 0;
   uint64_t faultMask_ = 0;
   int probeN_ = 0;
   uint32_t probeAt_ = 0;

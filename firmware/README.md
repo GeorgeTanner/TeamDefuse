@@ -135,8 +135,10 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   paused are ignored, so the board resumes exactly where it was on `ENABLE`.
 * **CAPTCHA clues** (the Q sends these when the players bank answers; the result is only
   ever shown on the lamps):
-  * `CMD:CURSOR:<x>:<y>:<size>`: the size×size square (2 or 3) whose top left lamp is
-    (x, y) blinks, so the players can see where they're aiming. Size 0 clears it.
+  * `CMD:CURSOR:<x>:<y>:<size>`: when it first appears, a loading-circle sweep goes round
+    the whole board twice; then the board goes dark except the size×size square (2 or 3)
+    whose top left lamp is (x, y), which blinks while the players aim. Moving it restarts
+    the blink. Size 0 clears it. Animation: `docs/lightboard_2x2_bank.gif`.
   * `CMD:PROBE:<x>:<y>:<size>`: that square's outer lamps chase clockwise for two turns,
     0.5 s dark, then the whole square flashes once per lamp in it that matches the target,
     or stays dark for 5 s if none do.

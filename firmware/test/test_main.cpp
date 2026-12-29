@@ -473,7 +473,12 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   CHECK(lb.setCursor(1, 0, 3, 1000));
   uint64_t sq = L::square(1, 0, 3);
   CHECK(popcount64(sq) == 9);
-  CHECK(lb.lamps(1000) == ((board & ~sq) | sq) && lb.lamps(1300) == (board & ~sq));
+  uint64_t sw = lb.lamps(1010);                   // first the sweep round the whole board
+  CHECK(sw != 0 && sw != L::lampMask() && (sw & L::lamp(3, 0)) && !(sw & L::lamp(4, 6)));
+  CHECK(lb.lamps(1000 + 2400) == sq && lb.lamps(1000 + 2400 + 300) == 0);   // then only the cursor blinks
+  CHECK(lb.setCursor(2, 0, 3, 3750));             // moved: shows at once, no new sweep
+  CHECK(lb.lamps(3750) == L::square(2, 0, 3));
+  CHECK(lb.setCursor(1, 0, 3, 3800));
   // 3x3 probe at (1,0): lamps x 1..3, y 0..2 hold the 4 wrong ones -> 5 right; clears the cursor
   uint32_t t0 = 2000;
   CHECK(lb.probe(1, 0, t0, 3) == 5 && lb.cursorSize() == 0);
