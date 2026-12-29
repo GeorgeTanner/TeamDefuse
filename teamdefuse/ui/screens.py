@@ -17,6 +17,7 @@ import math
 import random
 
 import pygame
+from pygame import gfxdraw
 
 from ..config import ASSET_DIR
 from ..game import Game, ModState, Phase, SimonState
@@ -123,6 +124,23 @@ class Renderer:
 
     def circle(self, surf, colour, c, radius: float, width: float = 0) -> None:
         pygame.draw.circle(surf, colour, self.pt(c), max(1, self.P(radius)), 0 if width == 0 else self.lw(width))
+
+    @staticmethod
+    def aa_disc(surf, colour, x: int, y: int, r: int, ring: int = 0) -> None:
+        """A smooth (antialiased) circle in native pixels: filled, or a ring `ring` px wide."""
+        if ring <= 0:
+            gfxdraw.filled_circle(surf, x, y, r, colour)
+            gfxdraw.aacircle(surf, x, y, r, colour)
+            return
+        pygame.draw.circle(surf, colour, (x, y), r, ring)     # solid band, then smooth edges
+        gfxdraw.aacircle(surf, x, y, r, colour)
+        if ring > 1:
+            gfxdraw.aacircle(surf, x, y, r - ring + 1, colour)
+
+    def aa_polygon(self, surf, colour, pts) -> None:
+        nat = [self.pt(p) for p in pts]
+        gfxdraw.filled_polygon(surf, nat, colour)
+        gfxdraw.aapolygon(surf, nat, colour)
 
     def arc(self, surf, colour, rect, a0: float, a1: float, width: float = 1) -> None:
         pygame.draw.arc(surf, colour, self.R(rect), a0, a1, self.lw(width))
@@ -834,10 +852,12 @@ class Renderer:
         refreshed only as the sweep passes over it, glowing brightest just after. The five
         segments round it are the bank: one lit per right answer in the current chain."""
         th = self.th
+        cx, cy = self.pt(c)                             # everything below on whole native pixels
+        rpx = self.P(rad)
         for k in (1.0, 0.7, 0.4):                       # the radar background
-            self.circle(surf, th.faint, c, rad * k, 1)
-        self.line(surf, th.faint, (c[0] - rad, c[1]), (c[0] + rad, c[1]), 1)
-        self.line(surf, th.faint, (c[0], c[1] - rad), (c[0], c[1] + rad), 1)
+            self.aa_disc(surf, th.faint, cx, cy, round(rpx * k), ring=1)
+        surf.fill(th.faint, (cx - rpx, cy, 2 * rpx + 1, 1))
+        surf.fill(th.faint, (cx, cy - rpx, 1, 2 * rpx + 1))
         a = now * 2.2                                   # clockwise on screen (y grows down)
         two_pi = 2 * math.pi
         # The sweep: a filled wedge fading behind the arm (drawn first, the lamps go on top)
@@ -846,24 +866,28 @@ class Renderer:
             a0, a1 = a - tail * k / steps, a - tail * (k - 1) / steps
             col = _mix(th.panel, th.fg, 0.38 * (1 - (k - 1) / steps) ** 1.6)
             self.polygon(surf, col, [c] + [(c[0] + rad * math.cos(t), c[1] + rad * math.sin(t))
-                                           for t in (a0, (a0 + a1) / 2, a1)])
+                                           for t in (a0, (a0 + a1) / 2, a1)])   # (inner seams: no AA)
         prev = self._radar_angle
         swept = two_pi if prev is None or a < prev or a - prev >= two_pi else a - prev
         self._radar_angle = a
-        cell = 13.2
+        # The lamp grid on an even native pitch so every gap is identical, centred on the hub
+        pitch = 2 * round(self.P(13.2) / 2)
+        lr = max(3, round(pitch * 0.34))
         for i in range(56):
             col, row = i % 8, i // 8
-            p = (c[0] + (col - 3.5) * cell, c[1] + (row - 3) * cell)
-            ang = math.atan2(p[1] - c[1], p[0] - c[0])
+            px, py = cx + (2 * col - 7) * pitch // 2, cy + (row - 3) * pitch
+            ang = math.atan2(py - cy, px - cx)
             if (ang - (prev or 0.0)) % two_pi <= swept:   # the sweep passed it: show its state now
                 self._radar_lamps[i] = (bool(lamps is not None and lamps >> i & 1), now)
             on, t = self._radar_lamps.get(i, (False, now))
             if on:
                 glow = 0.55 + 0.45 * math.exp(-(now - t) * 1.2)
-                self.circle(surf, _mix(th.panel, th.fg, glow), p, 4.6)
+                self.aa_disc(surf, _mix(th.panel, th.fg, glow), px, py, lr)
             else:
-                self.circle(surf, _mix(th.panel, th.fg, 0.35), p, 4.4, 1)
-        self.line(surf, th.fg, c, (c[0] + rad * math.cos(a), c[1] + rad * math.sin(a)), 2)   # the arm
+                self.aa_disc(surf, _mix(th.panel, th.fg, 0.4), px, py, lr, ring=max(1, round(self.s)))
+        ex, ey = cx + rpx * math.cos(a), cy + rpx * math.sin(a)          # the arm
+        pygame.draw.line(surf, th.fg, (cx, cy), (round(ex), round(ey)), self.lw(1.5))
+        pygame.draw.aaline(surf, th.fg, (cx, cy), (ex, ey))
         # The bank: five segments clockwise from the top, lit up to the current chain
         seg = two_pi / BANK_MAX
         r0, r1 = rad + 6, rad + 11
@@ -879,7 +903,7 @@ class Renderer:
             ts = [t0 + (t1 - t0) * j / 24 for j in range(25)]
             pts = [(c[0] + r1 * math.cos(t), c[1] + r1 * math.sin(t)) for t in ts] + \
                   [(c[0] + r0 * math.cos(t), c[1] + r0 * math.sin(t)) for t in reversed(ts)]
-            self.polygon(surf, colr, pts)
+            self.aa_polygon(surf, colr, pts)
 
     def _captcha_list(self, surf, cp, q, area: pygame.Rect):
         """A text question: the answers as a list of lamps in the button colours."""
