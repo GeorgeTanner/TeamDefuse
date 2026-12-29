@@ -126,7 +126,9 @@ python -m teamdefuse --sim --windowed --fast
        picture grid), a radar with one ring segment per question (green right, red wrong,
        amber current), and the bank ladder.
      * **Solved** (cartridge ejects) when every question has been asked and nothing is left
-       to bank. The facilitator log shows every bank and clue result.
+       to bank. The demo has 15 questions (11 of them PLACEHOLDER text questions in
+       `config/default.toml`), so a team can reach the 5-bank; keep at least 15 when you
+       write your own. The facilitator log shows every bank and clue result.
      * No clue if the Lightboard is already solved. A clue cut short by Simon is offered
        again afterwards. `captcha.lightboard_scan = false` turns clues off.
      * **Picture questions** look like online CAPTCHAs: a "SELECT THE TILE" bar and a 2x2

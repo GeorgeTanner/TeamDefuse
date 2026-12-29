@@ -1028,6 +1028,7 @@ def test_captcha_bank_5_runs_the_fault_scan_and_caps_the_chain(rig):
 
 def test_captcha_solved_when_pool_used_and_banked(rig):
     g = _captcha_on(rig)
+    g.captcha.questions = g.captcha.questions[:4]
     for k in range(len(g.captcha.questions)):
         _answer(rig, right=k != 1)                 # right, wrong, right, right
     assert g.captcha.pool_done and g.captcha.chain == 2
@@ -1041,6 +1042,7 @@ def test_captcha_solved_when_pool_used_and_banked(rig):
 
 def test_captcha_solved_straight_away_when_last_answer_is_wrong(rig):
     g = _captcha_on(rig)
+    g.captcha.questions = g.captcha.questions[:4]
     for k in range(len(g.captcha.questions)):
         _answer(rig, right=False)
     assert g.modules["CAPTCHA"].state == ModState.SOLVED
@@ -1099,3 +1101,10 @@ def test_captcha_chain_and_bought_clue_survive_restore(rig):
     assert r2.game.restore(snap)
     cp = r2.game.captcha
     assert cp.scan == "pick" and cp.scan_size == 3 and cp.index == 3 and cp.chain == 0
+
+
+def test_captcha_demo_pool_can_reach_every_bank_tier():
+    from teamdefuse.puzzles import BANK_MAX, CaptchaPuzzle
+    cp = CaptchaPuzzle.from_config(load_config())
+    assert len(cp.questions) >= 3 * BANK_MAX
+    assert all(q.answer in q.options for q in cp.questions)

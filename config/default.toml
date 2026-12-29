@@ -164,6 +164,61 @@ text    = "WHICH SQUARE HAS THE SUN IN IT?"
 image   = "landscape.png"                                     # PLACEHOLDER picture
 answer  = "GREEN"
 
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "HOW MANY FLOORS DOES HEAD OFFICE HAVE?"
+options = ["2", "3", "5", "8"]
+answer  = "3"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT COLOUR IS THE COMPANY LOGO?"
+options = ["RED", "BLUE", "GREEN", "ORANGE"]
+answer  = "BLUE"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHICH DAY IS THE TEAM MEETING?"
+options = ["MONDAY", "TUESDAY", "WEDNESDAY", "FRIDAY"]
+answer  = "MONDAY"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHO HAS BEEN HERE LONGEST?"
+options = ["ALEX", "SAM", "JORDAN", "CHRIS"]
+answer  = "SAM"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT IS THE WI-FI NETWORK CALLED?"
+options = ["ACME-GUEST", "ACME-STAFF", "ACME-5G", "ACMENET"]
+answer  = "ACME-STAFF"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHERE WAS THE LAST CHRISTMAS PARTY?"
+options = ["BOWLING", "PUB", "RESTAURANT", "OFFICE"]
+answer  = "PUB"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHICH TEAM HAS THE MOST PEOPLE?"
+options = ["SALES", "WAREHOUSE", "FINANCE", "IT"]
+answer  = "WAREHOUSE"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT TIME DOES THE OFFICE OPEN?"
+options = ["7:00", "7:30", "8:00", "8:30"]
+answer  = "8:00"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "HOW MANY SITES DOES THE COMPANY HAVE?"
+options = ["1", "2", "4", "6"]
+answer  = "4"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT IS THE BOSS'S FAVOURITE BISCUIT?"
+options = ["DIGESTIVE", "HOBNOB", "CUSTARD CREAM", "BOURBON"]
+answer  = "HOBNOB"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHICH FLOOR IS THE KITCHEN ON?"
+options = ["GROUND", "FIRST", "SECOND", "THIRD"]
+answer  = "GROUND"
+
 [simon]
 # While Simon runs, every other puzzle is paused (boards disabled, typing/buttons ignored,
 # hints silent). The countdown keeps running. DO NOT PUSH is part of the sequence during

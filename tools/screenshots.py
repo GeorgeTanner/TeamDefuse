@@ -107,7 +107,21 @@ def main() -> None:
     run(9); assert g.captcha.scan == ""
     hw.button(0); run(0.3); shot("09c_captcha_split_picture")               # q4 wrong: nothing to bank
     run(2)
-    assert g.modules["CAPTCHA"].state.value == "SOLVED"
+    def right():                                 # answer the current question right
+        q = g.captcha.current
+        hw.button(q.options.index(q.answer)); run(0.4)
+    for _ in range(5):
+        right()
+    assert g.captcha.full
+    hw.turn_key(); lamp_shot("09f_fault_scan_sweep", 1.4)                    # bank 5: the sweep
+    assert lbs.sent[-1] == "CMD:FAULTS"
+    run(9)
+    while g.captcha.current is not None:
+        right()
+        if g.captcha.full:
+            hw.turn_key(); run(10.5)
+    hw.turn_key(); run(0.3); hw.turn_key(); run(9)                          # bank the rest, fire
+    assert g.modules["CAPTCHA"].state.value == "SOLVED", (g.captcha.index, g.captcha.chain, g.captcha.scan)
     bus.inject("LIGHTBOARD", "SOLVED"); run(4)
     hw.insert_next(); hw.insert_next(); run(4); shot("10_two_cartridges")
     g.do_not_push(); run(9); shot("11_simon")
