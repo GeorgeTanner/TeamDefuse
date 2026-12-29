@@ -455,6 +455,46 @@ TEST(test_lightboard_probe_counts_and_animates) {
   CHECK(lb.probe(5, 4, t0 + 9100) == -1);                         // paused: can't probe
 }
 
+TEST(test_lightboard_cursor_3x3_probe_and_faults) {
+  typedef LightboardLogic L;
+  L lb;
+  lb.setPuzzle(L::toggle(2, 1), 0);   // wrong lamps: (2,1) (3,1) (2,2) (3,2)
+  lb.arm();
+  lb.enable(0, 0);
+  lb.update(0, 500);
+  drain(lb.events());
+  uint64_t board = lb.current();
+  // Cursor: the 3x3 square at (1,0) blinks; off the grid is refused
+  CHECK(!lb.setCursor(6, 0, 3, 1000) && lb.cursorSize() == 0);
+  CHECK(lb.setCursor(1, 0, 3, 1000));
+  uint64_t sq = L::square(1, 0, 3);
+  CHECK(popcount64(sq) == 9);
+  CHECK(lb.lamps(1000) == ((board & ~sq) | sq) && lb.lamps(1300) == (board & ~sq));
+  // 3x3 probe at (1,0): lamps x 1..3, y 0..2 hold the 4 wrong ones -> 5 right; clears the cursor
+  uint32_t t0 = 2000;
+  CHECK(lb.probe(1, 0, t0, 3) == 5 && lb.cursorSize() == 0);
+  CHECK(lb.lamps(t0) == ((board & ~sq) | L::lamp(1, 0)));
+  CHECK(lb.lamps(t0 + 150 * 3) == ((board & ~sq) | L::lamp(3, 1)));     // 4th step: right side
+  CHECK(lb.lamps(t0 + 150 * 7) == ((board & ~sq) | L::lamp(1, 1)));     // 8th: left middle
+  uint32_t fl = t0 + 150 * 8 * 2 + 500;
+  CHECK(lb.lamps(fl) == ((board & ~sq) | sq) && lb.lamps(fl + 400) == (board & ~sq));
+  CHECK(L::probeDuration(5, 3) == 2400 + 500 + 5 * 700);
+  lb.update(0, t0 + L::probeDuration(5, 3));
+  CHECK(!lb.probing());
+  drain(lb.events());
+  // Faults: all four wrong lamps (fewer than 4 would show only those)
+  t0 = 20000;
+  CHECK(lb.faults(t0, 1234) == 4);
+  CHECK(lb.faultMask() == L::effect(L::toggle(2, 1)));
+  CHECK(lb.lamps(t0 + 100) == L::lampMask());                             // all lit
+  uint64_t sweep = lb.lamps(t0 + 600 + 10);                               // a wedge at the top
+  CHECK(sweep != 0 && sweep != L::lampMask() && (sweep & L::lamp(3, 0)));   // the wedge trails the arm
+  CHECK(lb.lamps(t0 + 600 + 300) & L::lamp(7, 1));                         // quarter turn: top right
+  uint32_t bl = t0 + 600 + 2400 + 500;
+  CHECK(lb.lamps(bl) == lb.faultMask() && lb.lamps(bl + 400) == 0);
+  CHECK(L::probeDuration(4, 0) == 600 + 2400 + 500 + 6 * 700);
+}
+
 // =============================================================================== wires
 TEST(test_wires_unordered) {
   WiresLogic w;
@@ -631,6 +671,7 @@ int main() {
   RUN(test_lightboard_flips_during_pause_are_ignored);
   RUN(test_lightboard_progress_is_throttled);
   RUN(test_lightboard_probe_counts_and_animates);
+  RUN(test_lightboard_cursor_3x3_probe_and_faults);
   RUN(test_wires_unordered);
   RUN(test_wires_ordered_strike_but_still_solvable);
   RUN(test_wires_fault_when_not_reset_and_early_cuts);

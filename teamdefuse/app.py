@@ -243,6 +243,7 @@ class App:
             glitch = 0.0                    # keep the console readable
         if self.sim:
             self.draw_sim_seg(now)
+            self.draw_sim_lightboard(now)
         if self.sim and self.show_sim_help:
             self.draw_sim_help()
         self.crt.present(self.logical, self.screen, glitch, now)
@@ -272,6 +273,27 @@ class App:
                     (x + k, y + h // 2 - k // 2, w - 2 * k, k)]
             for bit, seg in enumerate(segs):
                 r.fill(self.logical, on_col if lit and pat & (1 << bit) else off_col, seg)
+
+    def draw_sim_lightboard(self, now: float) -> None:
+        """Simulator only: the Lightboard's lamps, so its CAPTCHA clues (cursor, scans, fault
+        scan) can be seen without the real board. Hidden until the CAPTCHA has started."""
+        sm = getattr(self.bus, "mods", {}).get("LIGHTBOARD")
+        if sm is None or sm.lamps is None or self.game.modules["CAPTCHA"].state.value == "LOCKED" \
+                or self.game.phase not in IN_GAME:
+            return
+        r, th = self.renderer, self.theme
+        cell = 11
+        rect = pygame.Rect(164, 416, 148, 24 + 7 * cell + 8)      # over the system trace
+        r.shade(self.logical, rect, 240)
+        r.box(self.logical, rect, th.warn, title="SIM LIGHTBOARD", fill=False)
+        solved = sm.state == "SOLVED"
+        lit = set() if not sm.enabled and not solved else sm.lamps.lit(sm.now)
+        x0 = rect.centerx - 4 * cell
+        for row in range(7):
+            for col in range(8):
+                on = solved or (col, row) in lit
+                r.circle(self.logical, (255, 200, 90) if on else (60, 45, 20),
+                         (x0 + col * cell + cell / 2, rect.top + 22 + row * cell + cell / 2), cell * 0.38)
 
     def draw_sim_help(self) -> None:
         from .sim import SIM_KEYPAD_HELP, SIM_KEYS

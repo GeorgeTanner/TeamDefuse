@@ -308,119 +308,6 @@ def test_solved_from_locked_module_ignored(rig):
     assert g.modules["RADIO"].state == ModState.LOCKED
 
 
-def test_captcha_flow(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.button(0)
-    rig.tick(0.1)
-    assert g.captcha.index == 0                    # key not turned: ignored
-    rig.hw.turn_key()                              # first turn: the CAPTCHA starts
-    for q in list(g.captcha.questions):
-        wrong = next(i for i, o in enumerate(q.options) if o != q.answer)
-        right = q.options.index(q.answer)
-        rig.hw.button(wrong)
-        rig.hw.turn_key()                          # confirm: wrong
-        rig.tick(0.1)
-        rig.hw.button(right)
-        rig.hw.turn_key()
-        rig.tick(0.1)
-        assert g.captcha.scan == "pick"            # each right answer earns a Lightboard scan
-        rig.hw.turn_key()                          # scan the square under the cursor
-        rig.tick(0.1)
-        assert g.captcha.scan == "running"
-        rig.tick(8, step=0.25)                     # the board's chase + flashes, then PROBE_DONE
-        assert g.captcha.scan == ""
-    assert g.modules["CAPTCHA"].state == ModState.SOLVED
-    assert len(g.captcha.scans) == len(g.captcha.questions)
-
-
-def test_captcha_scan_cursor_probe_and_result(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.turn_key()
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.scan == "pick" and g.captcha.cursor == [3, 2]
-    for b in (0, 0, 0, 0, 2, 3, 3):                # RED left x4 (stops at the edge), BLUE up, YELLOW down x2
-        rig.hw.button(b)
-    rig.tick(0.1)
-    assert g.captcha.cursor == [0, 3]
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    lb = rig.bus.mods["LIGHTBOARD"]
-    assert "CMD:PROBE:0:3" in lb.sent
-    rig.hw.button(1)                               # buttons do nothing while it runs
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.cursor == [0, 3] and g.captcha.index == 1
-    rig.tick(8, step=0.25)
-    assert g.captcha.scans == [(0, 3, (0 * 3 + 3 * 5) % 5)]
-    assert any("scan A4" in e.text for e in g.events)
-    assert g.captcha.scan == "" and g.captcha.current is g.captcha.questions[1]
-
-
-def test_captcha_scan_skipped_when_lightboard_solved(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.bus.inject("LIGHTBOARD", "SOLVED")
-    rig.tick(0.1)
-    rig.hw.turn_key()
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.scan == "" and g.captcha.index == 1
-
-
-def test_captcha_last_answer_solves_after_its_scan(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.turn_key()
-    g.captcha.index = len(g.captcha.questions) - 1
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.scan == "pick" and g.modules["CAPTCHA"].state == ModState.ACTIVE
-    rig.hw.turn_key()
-    rig.tick(8, step=0.25)
-    assert g.modules["CAPTCHA"].state == ModState.SOLVED
-
-
-def test_captcha_scan_cut_by_simon_is_offered_again(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.turn_key()
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    rig.hw.turn_key()
-    rig.tick(0.5)
-    assert g.captcha.scan == "running"
-    g._pause_puzzles(True)                         # Simon starts: the board drops the scan
-    rig.tick(0.1)
-    assert g.captcha.scan == "pick" and g.captcha.scans == []
-
-
-def test_captcha_scan_times_out_without_the_board(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.turn_key()
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    rig.bus.mods["LIGHTBOARD"].handle = lambda m: []   # board swallows the PROBE
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.scan == "running"
-    rig.tick(11, step=0.5)
-    assert g.captcha.scan == "" and g.captcha.scans == [(3, 2, -1)]
-
-
 def test_strike_limit_loses():
     r = Rig(strikes={"max": 2})
     g = r.to_running()
@@ -585,30 +472,6 @@ def test_password_history_toggle_and_sort(rig):
     assert g.captcha.index == 0
 
 
-def test_buttons_select_and_the_key_confirms(rig):
-    g = rig.to_running()
-    rig.solve_password()
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    q = g.captcha.current
-    right = q.options.index(q.answer)
-    wrong = next(i for i, o in enumerate(q.options) if o != q.answer)
-    rig.hw.turn_key()                                  # nothing selected yet
-    rig.tick(0.1)
-    assert g.captcha.index == 0 and g.flash.text == "SELECT AN ANSWER"
-    rig.hw.button(right)
-    rig.hw.button(wrong)                               # change of mind: the last press counts
-    rig.tick(0.1)
-    assert g.captcha.selected == wrong and g.captcha.index == 0 and not g.history_open
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.index == 0 and g.captcha.wrong == 1 and g.captcha.selected is None
-    rig.hw.button(right)
-    rig.hw.turn_key()
-    rig.tick(0.1)
-    assert g.captcha.index == 1
-
-
 def test_captcha_stays_on_through_simon_and_back(rig):
     g = rig.to_running()
     rig.solve_password()
@@ -618,7 +481,7 @@ def test_captcha_stays_on_through_simon_and_back(rig):
     rig.hw.button(0)
     rig.hw.turn_key()                                  # frozen during Simon
     rig.tick(0.1)
-    assert g.captcha.selected is None and g.captcha.index == 0
+    assert g.captcha.chain == 0 and g.captcha.index == 0
     rig.bus.inject("SIMON", "SOLVED")
     rig.tick(0.1)
     assert g.modules["CAPTCHA"].state == ModState.ACTIVE   # back on, no new turn needed
@@ -861,7 +724,7 @@ def test_captcha_and_password_never_interfere(rig):
         rig.hw.button(i)                                # nothing at all
     rig.hw.turn_key()
     rig.tick(0.1)
-    assert not g.history_open and g.password.buffer == "" and g.captcha.selected is None
+    assert not g.history_open and g.password.buffer == "" and g.captcha.index == 0
     assert g.modules["CAPTCHA"].state == ModState.LOCKED
     g.history_key("toggle")                             # history: password keyboard only
     assert g.history_open
@@ -871,14 +734,14 @@ def test_captcha_and_password_never_interfere(rig):
     assert not g.history_open
     rig.hw.button(0)                                    # CAPTCHA not started yet: nothing
     rig.tick(0.1)
-    assert not g.history_open and g.captcha.selected is None
+    assert not g.history_open and g.captcha.index == 0
     rig.hw.turn_key()
     rig.hw.button(0)
     rig.tick(0.1)
-    assert g.captcha.selected == 0
+    assert g.captcha.index == 1
     g.password_text("abc")                              # the keyboard never reaches the CAPTCHA
     g.history_key("toggle")
-    assert g.captcha.selected == 0 and not g.history_open
+    assert g.captcha.index == 1 and not g.history_open
 
 
 def test_social_qr_asset_present():
@@ -1064,17 +927,175 @@ def test_captcha_picture_questions_answer_with_button_colours():
             assert (ASSET_DIR / "images" / "captcha" / name).is_file(), name
 
 
-def test_captcha_pending_scan_survives_restore(rig):
-    import json
+
+
+# ------------------------------------------------------------------- CAPTCHA bank
+def _captcha_on(rig, **cfg):
     g = rig.to_running()
     rig.solve_password()
+    rig.hw.turn_key()                              # first turn: the CAPTCHA starts
+    rig.tick(0.1)
+    return g
+
+
+def _answer(rig, right=True):
+    q = rig.game.captcha.current
+    i = q.options.index(q.answer) if right else next(i for i, o in enumerate(q.options) if o != q.answer)
+    rig.hw.button(i)
+    rig.tick(0.1)
+
+
+def _more_questions(g, n):
+    from teamdefuse.puzzles import CaptchaQuestion
+    g.captcha.questions = [CaptchaQuestion(f"Q{k}", ["A", "B", "C", "D"], "B") for k in range(n)]
+
+
+def test_captcha_buttons_answer_and_build_a_chain(rig):
+    g = _captcha_on(rig)
+    _answer(rig)
+    _answer(rig)
+    assert g.captcha.index == 2 and g.captcha.chain == 2
+    _answer(rig, right=False)                      # wrong: the unbanked chain is lost
+    assert g.captcha.index == 3 and g.captcha.chain == 0 and g.captcha.results == [True, True, False]
+    assert "2 LOST" in g.flash.text
+    rig.hw.turn_key()                              # nothing to bank
+    rig.tick(0.1)
+    assert g.flash.text == "NOTHING TO BANK" and not g.captcha.scan
+
+
+def test_captcha_bank_1_aims_a_2x2_scan_on_the_lightboard(rig):
+    g = _captcha_on(rig)
+    lb = rig.bus.mods["LIGHTBOARD"]
+    _answer(rig)
+    rig.hw.turn_key()                              # bank 1
+    rig.tick(0.1)
+    assert g.captcha.scan == "pick" and g.captcha.scan_size == 2 and g.captcha.chain == 0
+    assert lb.sent[-1] == "CMD:CURSOR:3:2:2" and lb.lamps.cursor == (3, 2, 2)
+    for b in (0, 0, 0, 0, 2, 3, 3):                # RED left x4 (stops at the edge), BLUE up, YELLOW down x2
+        rig.hw.button(b)
+    rig.tick(0.1)
+    assert g.captcha.cursor == [0, 3] and lb.sent[-1] == "CMD:CURSOR:0:3:2"
+    assert g.captcha.index == 1                    # buttons moved the cursor, didn't answer
+    rig.hw.turn_key()                              # fire
+    rig.tick(0.1)
+    assert "CMD:PROBE:0:3:2" in lb.sent and g.captcha.scan == "running" and lb.lamps.cursor is None
+    rig.hw.button(1)                               # nothing while it runs
     rig.hw.turn_key()
-    q = g.captcha.current
-    rig.hw.button(q.options.index(q.answer))
+    rig.tick(0.1)
+    assert g.captcha.index == 1
+    rig.tick(9, step=0.25)
+    n = 4 - len(lb.lamps.square(0, 3, 2) & lb.lamps.wrong)
+    assert g.captcha.scans == [(0, 3, 2, n)] and g.captcha.scan == ""
+    assert any(f"scan A4: {n} of 4" in e.text for e in g.events)
+
+
+def test_captcha_bank_3_and_4_buy_a_3x3_scan(rig):
+    g = _captcha_on(rig)
+    _more_questions(g, 10)
+    for _ in range(4):
+        _answer(rig)
     rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan_size == 3 and g.captcha.banks == [4]
+    for _ in range(6):
+        rig.hw.button(1)                           # GREEN right: a 3x3 stops at column 5
+        rig.hw.button(3)
+    rig.tick(0.1)
+    assert g.captcha.cursor == [5, 4]
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert "CMD:PROBE:5:4:3" in rig.bus.mods["LIGHTBOARD"].sent
+    rig.tick(12, step=0.25)
+    assert g.captcha.scan == "" and g.captcha.scans[0][:3] == (5, 4, 3)
+
+
+def test_captcha_bank_5_runs_the_fault_scan_and_caps_the_chain(rig):
+    g = _captcha_on(rig)
+    _more_questions(g, 10)
+    for _ in range(5):
+        _answer(rig)
+    assert g.captcha.full
+    _answer(rig)                                   # chain full: must bank first
+    assert g.captcha.index == 5 and "BANK" in g.flash.text
+    lb = rig.bus.mods["LIGHTBOARD"]
+    rig.hw.turn_key()                              # bank 5: runs straight away, no aiming
+    rig.tick(0.1)
+    assert lb.sent[-1] == "CMD:FAULTS" and g.captcha.scan == "running"
+    assert lb.lamps.faults <= lb.lamps.wrong and len(lb.lamps.faults) == 4
+    rig.tick(12, step=0.25)
+    assert g.captcha.scan == "" and g.captcha.scans == [(3, 2, 0, 4)]
+
+
+def test_captcha_solved_when_pool_used_and_banked(rig):
+    g = _captcha_on(rig)
+    for k in range(len(g.captcha.questions)):
+        _answer(rig, right=k != 1)                 # right, wrong, right, right
+    assert g.captcha.pool_done and g.captcha.chain == 2
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE   # chain still to bank
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    rig.hw.turn_key()                              # fire the 2x2
+    rig.tick(9, step=0.25)
+    assert g.modules["CAPTCHA"].state == ModState.SOLVED
+
+
+def test_captcha_solved_straight_away_when_last_answer_is_wrong(rig):
+    g = _captcha_on(rig)
+    for k in range(len(g.captcha.questions)):
+        _answer(rig, right=False)
+    assert g.modules["CAPTCHA"].state == ModState.SOLVED
+
+
+def test_captcha_bank_when_lightboard_solved_gives_nothing(rig):
+    g = _captcha_on(rig)
+    rig.bus.inject("LIGHTBOARD", "SOLVED")
+    rig.tick(0.1)
+    _answer(rig)
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "" and g.captcha.chain == 0 and "STABLE" in g.flash.text
+
+
+def test_captcha_clue_cut_by_simon_is_offered_again(rig):
+    g = _captcha_on(rig)
+    _answer(rig)
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    rig.hw.turn_key()
+    rig.tick(0.5)
+    assert g.captcha.scan == "running"
+    g._pause_puzzles(True)                         # Simon starts: the board drops the scan
+    rig.tick(0.1)
+    assert g.captcha.scan == "pick" and g.captcha.scans == []
+    g._pause_puzzles(False)
+    assert rig.bus.mods["LIGHTBOARD"].sent[-1].startswith("CMD:CURSOR:3:2:2") or \
+        "CMD:CURSOR:3:2:2" in rig.bus.mods["LIGHTBOARD"].sent[-3:]
+
+
+def test_captcha_scan_times_out_without_the_board(rig):
+    g = _captcha_on(rig)
+    _answer(rig)
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    rig.bus.mods["LIGHTBOARD"].handle = lambda m: []   # board swallows the PROBE
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "running"
+    rig.tick(13, step=0.5)
+    assert g.captcha.scan == "" and g.captcha.scans == [(3, 2, 2, -1)]
+
+
+def test_captcha_chain_and_bought_clue_survive_restore(rig):
+    import json
+    g = _captcha_on(rig)
+    _answer(rig)
+    _answer(rig)
+    _answer(rig)
+    rig.hw.turn_key()                              # bank 3: a 3x3 being aimed
     rig.tick(0.1)
     snap = json.loads(json.dumps(g.snapshot()))
     r2 = Rig()
     r2.tick(1.5)
     assert r2.game.restore(snap)
-    assert r2.game.captcha.scan == "pick" and r2.game.captcha.index == 1
+    cp = r2.game.captcha
+    assert cp.scan == "pick" and cp.scan_size == 3 and cp.index == 3 and cp.chain == 0

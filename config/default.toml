@@ -121,15 +121,19 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 
 [captcha]
 # Starts at the first turn of its spring-return key (after the password) and stays on.
-# Buttons select an answer; turning the key again confirms it.
-# Company-personalised questions answered with coloured buttons. Wrong answers never fail.
-# Each correct answer earns a LIGHTBOARD SCAN: a 2x2 cursor on a map of the Lightboard (the
-# buttons move it: RED left, GREEN right, BLUE up, YELLOW down; the key scans). The four
-# lamps of that square chase round clockwise twice on the real Lightboard, then all four
-# flash once per lamp in the square that's right, or stay dark for 5 s if none are.
-# The CAPTCHA (even after its last question) carries on once the scan has run. No scan if
-# the Lightboard is already solved or offline.
-# Optional per question: reveal = "TEXT" also shows that text under the radar.
+# A quiz with a bank, like a TV quiz. A coloured button answers the question straight away;
+# each question is asked once. Right answers build a chain (up to 5); a wrong answer loses
+# the unbanked chain. The key BANKS the chain and buys a clue, shown only on the Lightboard:
+#   bank 1-2  2x2 SCAN   a blinking 2x2 cursor appears on the Lightboard; the buttons move
+#                        it (RED left, GREEN right, BLUE up, YELLOW down), the key fires it.
+#                        Its lamps chase round clockwise twice, then the square flashes once
+#                        per lamp in it that's right (dark for 5 s if none).
+#   bank 3-4  3x3 SCAN   the same with a 3x3 square
+#   bank 5    FAULT SCAN the whole board lights, a sweep goes round twice, then (up to) 4
+#                        wrong lamps blink. The chain stops at 5: bank it to go on.
+# Solved (and the cartridge ejects) when every question has been asked and nothing is left
+# to bank. No clue if the Lightboard is already solved. Optional per question:
+# reveal = "TEXT" writes that text to the facilitator log when answered right.
 # Picture questions, like online CAPTCHAs, show a 2x2 grid of pictures, one per button
 # (top left RED, top right GREEN, bottom left BLUE, bottom right YELLOW):
 #   images = ["a.png", "b.png", "c.png", "d.png"]   one picture per tile, or
@@ -137,8 +141,8 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 # Pictures live in assets/images/captcha/ (any size: they're cropped to fit). The answer
 # is the button colour, e.g. answer = "BLUE".
 buttons = ["RED", "GREEN", "BLUE", "YELLOW"]
-lightboard_scan = true      # false: right answers don't earn a scan
-scan_timeout    = 10        # s to wait for the board to finish a scan before carrying on
+lightboard_scan = true      # false: banking buys nothing
+scan_timeout    = 12        # s to wait for the board to finish a clue before carrying on
 
 [[captcha.questions]]
 text    = "WHICH DEPARTMENT ORDERS THE MOST COFFEE?"

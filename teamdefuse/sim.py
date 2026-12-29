@@ -7,6 +7,7 @@ game code path is identical to the hardware build.
 from __future__ import annotations
 
 import logging
+import math
 import random
 
 from . import protocol
@@ -34,20 +35,94 @@ def seg_patterns(text: str, digits: int = 6) -> list[int]:
     return [0] * (digits - len(pats)) + pats
 
 
-def probe_seconds(n: int) -> float:
-    """How long the Lightboard's scan of a 2x2 square runs (LightboardLogic::probeDuration)."""
-    return 1.2 + 0.5 + (n * 0.7 if n > 0 else 5.0)
+class SimLamps:
+    """The Lightboard's lamps for the simulator, with the firmware's CAPTCHA clue animations
+    (LightboardLogic.h: cursor, probe, faults). The puzzle itself isn't simulated: a fixed
+    made-up set of lamps is wrong (lit; the target is all off)."""
+    COLS, ROWS = 8, 7
+    STEP, TURNS, GAP, ON, OFF, NONE = 0.15, 2, 0.5, 0.35, 0.35, 5.0
+    CURSOR_BLINK, FAULT_LIT, FAULT_TURN, FAULT_SHOW, FAULT_BLINKS = 0.3, 0.6, 1.2, 4, 6
+    RING = {2: [(0, 0), (1, 0), (1, 1), (0, 1)],
+            3: [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1)]}
 
+    def __init__(self, seed: int = 5) -> None:
+        rnd = random.Random(seed)
+        self.wrong = set(rnd.sample([(c, r) for r in range(self.ROWS) for c in range(self.COLS)], 9))
+        self.cursor: tuple[int, int, int] | None = None     # x, y, size
+        self.cursor_at = 0.0
+        self.probe: tuple[int, int, int, int, float] | None = None   # x, y, size (0 faults), n, start
+        self.faults: set = set()
+        self.rnd = rnd
 
-def probe_lamps(n: int, t: float) -> list[bool]:
-    """The scanned square's lamps (TL, TR, BL, BR) t seconds into a scan, like the firmware:
-    a clockwise chase for two turns, a gap, then n flashes of all four (or dark)."""
-    if t < 1.2:
-        on = [(0, 0), (0, 1), (1, 1), (1, 0)][int(t / 0.15) % 4]     # TL TR BR BL as (row, col)
-        return [(r, c) == on for r in (0, 1) for c in (0, 1)]
-    f = t - 1.7
-    lit = n > 0 and f >= 0 and int(f / 0.7) < n and f % 0.7 < 0.35
-    return [lit] * 4
+    @staticmethod
+    def square(x, y, size):
+        return {(x + c, y + r) for r in range(size) for c in range(size)}
+
+    @classmethod
+    def duration(cls, n: int, size: int) -> float:
+        flash = cls.ON + cls.OFF
+        if size == 0:
+            return cls.FAULT_LIT + 2 * cls.FAULT_TURN + cls.GAP + cls.FAULT_BLINKS * flash
+        return cls.STEP * len(cls.RING[size]) * cls.TURNS + cls.GAP + (n * flash if n > 0 else cls.NONE)
+
+    def start_probe(self, x, y, size, now) -> int:
+        n = size * size - len(self.square(x, y, size) & self.wrong)
+        self.cursor = None
+        self.probe = (x, y, size, n, now)
+        return n
+
+    def start_faults(self, now) -> int:
+        self.faults = set(self.rnd.sample(sorted(self.wrong), min(self.FAULT_SHOW, len(self.wrong))))
+        self.cursor = None
+        self.probe = (0, 0, 0, len(self.faults), now)
+        return len(self.faults)
+
+    def done_at(self) -> float | None:
+        if not self.probe:
+            return None
+        _x, _y, size, n, t0 = self.probe
+        return t0 + self.duration(n, size)
+
+    @classmethod
+    def _flashes(cls, n, f) -> bool:
+        return f >= 0 and int(f / (cls.ON + cls.OFF)) < n and f % (cls.ON + cls.OFF) < cls.ON
+
+    def lit(self, now: float) -> set:
+        on = set(self.wrong)
+        if self.probe:
+            x, y, size, n, t0 = self.probe
+            t = now - t0
+            if size == 0:
+                if t < self.FAULT_LIT:
+                    return {(c, r) for r in range(self.ROWS) for c in range(self.COLS)}
+                t -= self.FAULT_LIT
+                if t < 2 * self.FAULT_TURN:
+                    arm = (t % self.FAULT_TURN) / self.FAULT_TURN * 2 * math.pi
+                    out = set()
+                    for r in range(self.ROWS):
+                        for c in range(self.COLS):
+                            a = math.atan2(c - 3.5, -(r - 3.0)) % (2 * math.pi)
+                            if (arm - a) % (2 * math.pi) < math.pi / 2:
+                                out.add((c, r))
+                    return out
+                return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - 2 * self.FAULT_TURN - self.GAP) else set()
+            sq = self.square(x, y, size)
+            on -= sq
+            ring = self.RING[size]
+            chase = self.STEP * len(ring) * self.TURNS
+            if t < chase:
+                dx, dy = ring[int(t / self.STEP) % len(ring)]
+                on.add((x + dx, y + dy))
+            elif self._flashes(n, t - chase - self.GAP):
+                on |= sq
+            return on
+        if self.cursor:
+            x, y, size = self.cursor
+            sq = self.square(x, y, size)
+            on -= sq
+            if int((now - self.cursor_at) / self.CURSOR_BLINK) % 2 == 0:
+                on |= sq
+        return on
 
 
 class SimModule:
@@ -62,7 +137,7 @@ class SimModule:
         self.seg = ("", False)             # seven-segment display (LIGHTBOARD): text, blinking
         self.later: list[tuple[float, str]] = []   # replies due later: (bus time, line)
         self.now = 0.0
-        self.probe: tuple[int, int, int, float] | None = None   # LIGHTBOARD scan: x, y, n, started
+        self.lamps = SimLamps() if name == "LIGHTBOARD" else None
 
     def handle(self, m: Message) -> list[str]:
         self.sent.append(str(m))
@@ -77,23 +152,34 @@ class SimModule:
             self.enabled = False
             if self.state != "SOLVED":
                 self.state = "ARMED"
-            if self.probe:                     # like the board: DISABLE ends a scan
-                self.probe, self.later = None, []
+            if self.lamps and self.lamps.probe:   # like the board: DISABLE ends a scan
+                self.lamps.probe, self.later = None, []
                 return [f"STATE:{self.state}", "EVT:PROBE_DONE"]
         elif k == "CMD" and m.arg(0) in ("SEG", "SEGBLINK"):
             self.seg = (m.arg(1), m.arg(0) == "SEGBLINK")
             return []
-        elif k == "CMD" and m.arg(0) == "PROBE":
-            # No lamp grid in the simulator: a made-up count, and the real board's timing
+        elif k == "CMD" and m.arg(0) in ("PROBE", "FAULTS", "CURSOR") and self.lamps:
+            lamps = self.lamps
             try:
-                x, y = int(m.arg(1)), int(m.arg(2))
+                args = [int(m.arg(i)) for i in (1, 2, 3) if m.arg(i) != ""]
             except ValueError:
+                return []
+            if m.arg(0) == "CURSOR":
+                if len(args) == 3 and args[2] in (2, 3):
+                    lamps.cursor, lamps.cursor_at = (args[0], args[1], args[2]), self.now
+                else:
+                    lamps.cursor = None
                 return []
             if not self.enabled or self.state == "SOLVED":
                 return ["EVT:PROBE_DONE"]
-            n = (x * 3 + y * 5) % 5
-            self.probe = (x, y, n, self.now)
-            self.later.append((self.now + probe_seconds(n), "EVT:PROBE_DONE"))
+            if m.arg(0) == "FAULTS":
+                n = lamps.start_faults(self.now)
+            else:
+                x, y, size = (args + [2])[:3] if len(args) >= 2 else (0, 0, 0)
+                if size not in (2, 3) or x + size > SimLamps.COLS or y + size > SimLamps.ROWS:
+                    return ["EVT:PROBE_DONE"]
+                n = lamps.start_probe(x, y, size, self.now)
+            self.later = [(lamps.done_at(), "EVT:PROBE_DONE")]
             return [f"EVT:PROBE:{n}"]
         elif k == "CMD" and m.arg(0) == "SOLVE":
             self.state = "SOLVED"
@@ -122,8 +208,8 @@ class SimBus(ModuleBus):
             due = [ln for t, ln in sm.later if t <= now]
             if due:
                 sm.later = [(t, ln) for t, ln in sm.later if t > now]
-                if any(ln == "EVT:PROBE_DONE" for ln in due):
-                    sm.probe = None
+                if any(ln == "EVT:PROBE_DONE" for ln in due) and sm.lamps:
+                    sm.lamps.probe = None
                 if sm.online:
                     for ln in due:
                         self._rx(sm.name, ln)

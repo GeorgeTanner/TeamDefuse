@@ -92,21 +92,21 @@ def main() -> None:
     assert g.radio.buffer == "", "the keyboard must not reach the radio code"
     press(pygame.K_KP4, "4"); press(pygame.K_KP7, "7"); run(0.4); shot("08_radio_entry")   # sim keypad: "47---"
     assert g.radio.buffer == "47" and bus.mods["LIGHTBOARD"].seg == ("47---", False)
-    def scan():                                  # each right answer: scan a Lightboard square
-        assert g.captcha.scan == "pick", g.captcha.scan
-        hw.turn_key(); run(8)
-        assert g.captcha.scan == "", g.captcha.scan
-    hw.turn_key(); run(0.3); hw.button(1); hw.turn_key(); run(2)          # start; q1 right
-    hw.button(0); hw.button(3); hw.button(0); run(0.3); shot("09d_scan_pick")   # cursor to B4
-    hw.turn_key(); run(0.6); shot("09e_scan_running")                        # the board runs the scan
-    assert "CMD:PROBE:1:3" in bus.mods["LIGHTBOARD"].sent
-    run(8); assert g.captcha.scan == ""
-    hw.button(0); run(0.3); shot("09_captcha")                              # q2: answer selected
-    hw.turn_key(); run(2); hw.button(2); hw.turn_key(); run(2); scan()      # q2 wrong then right
-    hw.button(2); run(0.3); shot("09b_captcha_pictures")                    # q3: pictures, BLUE picked
-    hw.turn_key(); run(2); scan()                                           # q3 right
-    hw.button(1); run(0.3); shot("09c_captcha_split_picture")               # q4: one picture cut in four
-    hw.turn_key(); run(2); scan()                                           # q4 right: solved after its scan
+    lbs = bus.mods["LIGHTBOARD"]
+    def lamp_shot(name, at):                     # the Lightboard (sim overlay) at a moment of a clue
+        run(at); shot(name)
+    hw.turn_key(); run(0.3)                                                  # start the CAPTCHA
+    hw.button(1); run(2.2); shot("09_captcha")                              # q1 right: chain 1, q2 asked
+    hw.button(2); run(2.2)                                                   # q2 right: chain 2
+    shot("09b_captcha_pictures")                                             # q3: pictures, chain 2
+    hw.button(2); run(2.2)                                                   # q3 right: chain 3
+    hw.turn_key(); run(0.4); shot("09d_bank_aim")                            # bank 3: aim a 3x3 on the board
+    hw.button(0); hw.button(3); run(0.2)                                      # left, down
+    hw.turn_key(); lamp_shot("09e_clue_running", 0.6)                        # the 3x3 chase on the board
+    assert "CMD:PROBE:2:3:3" in lbs.sent, (lbs.sent[-3:], g.captcha.index, g.captcha.chain, g.captcha.results, g.captcha.scan, g.modules["CAPTCHA"].state, g.simon)
+    run(9); assert g.captcha.scan == ""
+    hw.button(0); run(0.3); shot("09c_captcha_split_picture")               # q4 wrong: nothing to bank
+    run(2)
     assert g.modules["CAPTCHA"].state.value == "SOLVED"
     bus.inject("LIGHTBOARD", "SOLVED"); run(4)
     hw.insert_next(); hw.insert_next(); run(4); shot("10_two_cartridges")

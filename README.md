@@ -107,29 +107,35 @@ python -m teamdefuse --sim --windowed --fast
      * DEL deletes a digit; holding DEL (0.8 s) clears the whole code.
      * Wrong: `Err` blinks for `radio.attempt_lockout` seconds, then it clears. Right: `OPEn`.
      The code is sent to the Teensy at every ARM (`CMD:CODE:<digits>`).
-   * **CAPTCHA** has a spring-return key (turned or not turned; it springs back).
+   * **CAPTCHA** is a quiz with a bank, like a TV quiz. It has a spring-return key (the
+     **bank** key) and four coloured buttons.
      * The first turn after the password starts it, and it then **stays on** until it's
        solved. During Simon it is hidden and frozen; it comes back by itself afterwards.
-     * The coloured buttons **select** an answer (boxed on screen; the last press counts).
-       **Turning the key again confirms it.** A turn with nothing selected shows "SELECT AN
-       ANSWER".
-     * **Each correct answer earns a Lightboard scan.** The screen shows a map of the
-       Lightboard's 8×7 lamps (positions only, never their state) with a 2×2 cursor. The
-       buttons move it (red left, green right, blue up, yellow down); the key scans that
-       square. On the real Lightboard those four lamps chase round clockwise twice, like a
-       loading circle, then all four flash once for each of the four lamps that's right, or
-       stay dark for 5 s if none are. The next question comes once the scan has finished
-       (after the last one, the CAPTCHA is solved). The facilitator log shows each result.
-       No scan if the Lightboard is already solved; a scan cut short by Simon is offered
-       again afterwards. `captcha.lightboard_scan = false` turns it off.
-     * On screen it's an **identity scan**: a radar on the left with one ring segment per
-       question (done / current / to come).
+     * **A button answers the question straight away.** Each question is asked once. Right
+       answers build a **chain** (up to 5); a wrong answer loses the chain that isn't banked.
+     * **Turning the key banks the chain** and buys a clue. The clue appears **only on the
+       Lightboard**; the screen never shows a result:
+
+       | Banked | Clue |
+       |---|---|
+       | 1–2 | **2×2 scan.** A blinking 2×2 cursor appears on the Lightboard. The buttons move it (red left, green right, blue up, yellow down); the key fires it. Its four lamps chase round clockwise twice, like a loading circle, then all four flash once for each lamp that's right, or stay dark for 5 s if none are. |
+       | 3–4 | **3×3 scan.** The same with a 3×3 square (the chase goes round its edge; up to 9 flashes). |
+       | 5 | **Fault scan.** No aiming: the whole board lights, a loading-circle sweep goes round it twice, then only (up to) 4 wrong lamps blink. The chain stops at 5, so it must be banked. |
+
+     * The screen shows the question (text answers as lamps in the button colours, or a
+       picture grid), a radar with one ring segment per question (green right, red wrong,
+       amber current), and the bank ladder.
+     * **Solved** (cartridge ejects) when every question has been asked and nothing is left
+       to bank. The facilitator log shows every bank and clue result.
+     * No clue if the Lightboard is already solved. A clue cut short by Simon is offered
+       again afterwards. `captcha.lightboard_scan = false` turns clues off.
      * **Picture questions** look like online CAPTCHAs: a "SELECT THE TILE" bar and a 2x2
        grid of pictures, one per button (top left red, top right green, bottom left blue,
-       bottom right yellow). The picked tile shrinks and gets a tick. Use
-       `images = [4 files]` for one picture per tile, or `image = "file"` for one picture cut
-       into four squares; the answer is the button colour. Pictures go in
-       `assets/images/captcha/` (the ones there are placeholders).
+       bottom right yellow). Use `images = [4 files]` for one picture per tile, or
+       `image = "file"` for one picture cut into four squares; the answer is the button
+       colour. Pictures go in `assets/images/captcha/` (the ones there are placeholders).
+     * In the simulator a **SIM LIGHTBOARD** panel (bottom left) shows the clues, with a
+       made-up set of wrong lamps.
 5. **Simon (self-destruct):**
    * **DO NOT PUSH** before Simon has run: forfeit, full run now, and a shorter punishment
      run comes back at the scheduled time.

@@ -22,7 +22,7 @@ from . import protocol
 from .bus import BusEvent, ModuleBus
 from .hardware import Hardware, HwEvent
 from .protocol import Message
-from .puzzles import CaptchaPuzzle, CodeEntry
+from .puzzles import CLUE_NAMES, CaptchaPuzzle, CodeEntry
 
 log = logging.getLogger("game")
 
@@ -659,6 +659,8 @@ class Game:
         if pause and self.captcha.scan == "running":
             self.captcha.scan = "pick"          # the board drops the scan on DISABLE: offer it again
             self.scan_until = None
+        if not pause and self.captcha.scan == "pick":
+            self._send_cursor()
         for m in self.modules.values():
             if m.name == "SIMON" or m.state != ModState.ACTIVE:
                 continue
@@ -735,6 +737,8 @@ class Game:
         diff = self.cfg.get_path(f"modules.{m.name}.difficulty")
         if diff:
             self._send(m.name, protocol.msg("DIFF", int(diff)))
+        if m.name == self.scan_module and self.captcha.scan == "pick":
+            self._send_cursor()                       # a rebooted board lost the cursor
         if m.state == ModState.SOLVED:
             self._send(m.name, protocol.cmd("SOLVE"))
         elif m.state == ModState.ACTIVE:
@@ -789,8 +793,11 @@ class Game:
                 except ValueError:
                     n = -1
                 self._scan_result = n
-                x, y = self.captcha.cursor
-                self._log(f"Lightboard scan {square_name(x, y)}: {n} of 4 lamps correct")
+                cp = self.captcha
+                if cp.scan_size:
+                    self._log(f"Lightboard scan {square_name(*cp.cursor)}: {n} of {cp.scan_size ** 2} lamps correct")
+                else:
+                    self._log(f"Lightboard fault scan: {n} wrong lamps shown")
             else:
                 self._scan_finished()
         elif k == "EVT":
@@ -802,14 +809,14 @@ class Game:
         elif ev.kind == "captcha_key":
             # Spring-return keyswitch: only the turn (1) matters, the release (0) does nothing.
             # First turn (after the password) starts the CAPTCHA, which then stays on; every
-            # later turn confirms the answer selected with the buttons.
+            # later turn banks the chain of right answers (or fires an aimed clue).
             if not ev.a or self.phase not in IN_GAME:
                 return
             m = self.modules["CAPTCHA"]
             if self.captcha_available and m.state == ModState.LOCKED:
                 self._activate_captcha()
             elif m.state == ModState.ACTIVE:
-                self.captcha_confirm()
+                self.captcha_bank()
         elif ev.kind == "captcha_button":
             # The buttons belong to the CAPTCHA only: they do nothing until it has started.
             if self.modules["CAPTCHA"].state == ModState.ACTIVE:
@@ -832,100 +839,140 @@ class Game:
         return str(self.cfg.get_path("captcha.scan_module", "LIGHTBOARD") or "").upper()
 
     def _scan_possible(self) -> bool:
-        """A correct answer earns a Lightboard scan, if the Lightboard is still being played."""
+        """Banked answers buy a Lightboard clue, if the Lightboard is still being played."""
         m = self.modules.get(self.scan_module)
         return bool(self.cfg.get_path("captcha.lightboard_scan", True)) and m is not None and \
             not m.local and m.state == ModState.ACTIVE and m.online
+
+    def _check_captcha_done(self) -> None:
+        if self.captcha.solved and self.modules["CAPTCHA"].state == ModState.ACTIVE:
+            self._module_solved("CAPTCHA")
+
+    def _send_cursor(self) -> None:
+        """Show (or clear) the aiming cursor on the Lightboard itself."""
+        cp = self.captcha
+        if cp.scan == "pick" and cp.scan_size:
+            self._send(self.scan_module, protocol.cmd("CURSOR", cp.cursor[0], cp.cursor[1], cp.scan_size))
+        else:
+            self._send(self.scan_module, protocol.cmd("CURSOR", 0, 0, 0))
 
     def _scan_finished(self) -> None:
         self.captcha.scan_done(self._scan_result)
         self._scan_result = -1
         self.scan_until = None
         self._emit("captcha_scan", done=True)
-        if self.captcha.solved:
-            self._module_solved("CAPTCHA")
+        if self.captcha.pool_done and self.captcha.chain:
+            self._flash("TURN KEY TO BANK", "warn", 2.0)
+        self._check_captcha_done()
 
     def _scan_fire(self) -> None:
-        """The key turned while picking: scan the square under the cursor."""
-        x, y = self.captcha.cursor
+        """Run the bought clue on the Lightboard: the aimed square, or the fault scan."""
+        cp = self.captcha
+        x, y = cp.cursor
         if not self._scan_possible():
-            # The Lightboard was solved (or dropped out) since: nothing left to scan.
-            self._flash("LIGHTBOARD STABLE // SCAN SKIPPED", "info", 2.0)
-            self.captcha.scan = ""
+            self._flash("LIGHTBOARD STABLE // NO CLUE NEEDED", "info", 2.0)
+            cp.scan = ""
             self._scan_finished()
             return
-        self.captcha.scan = "running"
+        cp.scan = "running"
         self._scan_result = -1
-        self.scan_until = self.t + float(self.cfg.get_path("captcha.scan_timeout", 10.0))
-        self._send(self.scan_module, protocol.cmd("PROBE", x, y))
+        self.scan_until = self.t + float(self.cfg.get_path("captcha.scan_timeout", 12.0))
+        if cp.scan_size:
+            self._send(self.scan_module, protocol.cmd("PROBE", x, y, cp.scan_size))
+            self._log(f"Lightboard {cp.scan_size}x{cp.scan_size} scan at {square_name(x, y)}")
+        else:
+            self._send(self.scan_module, protocol.cmd("FAULTS"))
+            self._log("Lightboard fault scan")
         self.ann.sfx("key")
-        self._log(f"Lightboard scan of square {square_name(x, y)}")
-        self._emit("captcha_scan", x=x, y=y)
+        self._emit("captcha_scan", x=x, y=y, size=cp.scan_size)
 
-    def captcha_select(self, button: int) -> None:
-        if not self._captcha_live():
-            return
-        self.history_open = False
-        if self.captcha.scanning:
-            self.focus = "CAPTCHA"
-            if self.captcha.move(button):
-                self.ann.sfx("blip")
-            return
-        if self.captcha.select(button):
-            self.focus = "CAPTCHA"
-            self.ann.sfx("blip")
-            self._emit("captcha_select", button=button)
-
-    def captcha_confirm(self) -> None:
-        """The key turned while the CAPTCHA is on: check the selected answer."""
+    def captcha_bank(self) -> None:
+        """The key turned while the CAPTCHA is on: bank the chain, or fire an aimed clue."""
         if not self._captcha_live():
             return
         self.focus = "CAPTCHA"
-        if self.captcha.scan == "pick":
+        self.history_open = False
+        cp = self.captcha
+        if cp.scan == "pick":
             self._scan_fire()
             return
-        if self.captcha.scan == "running":
+        if cp.scan == "running":
             return
-        button = self.captcha.selected
-        if button is None:
+        chain = cp.chain
+        clue = cp.bank()
+        if clue is None:
             self.ann.sfx("key")
-            self._flash("SELECT AN ANSWER", "warn", 1.2)
+            self._flash("NOTHING TO BANK", "warn", 1.2)
             return
-        q = self.captcha.current
-        res = self.captcha.confirm()
+        self.ann.sfx("progress")
+        self._log(f"CAPTCHA: {chain} banked -> {CLUE_NAMES[clue]}")
+        self._emit("captcha_bank", chain=chain, clue=clue)
+        if not self._scan_possible():
+            self._flash("LIGHTBOARD STABLE", "info", 1.5)
+            cp.scan = ""
+            self._check_captcha_done()
+        elif clue == 0:
+            self._flash(f"{chain} BANKED", "ok", 1.5)
+            self._scan_fire()
+        else:
+            self._flash(f"{chain} BANKED", "ok", 1.5)
+            self._send_cursor()
+
+    captcha_confirm = captcha_bank       # older name: the key
+
+    def captcha_select(self, button: int) -> None:
+        """A coloured button: answers the question, or moves an aimed clue's cursor."""
+        if not self._captcha_live():
+            return
+        self.history_open = False
+        self.focus = "CAPTCHA"
+        cp = self.captcha
+        if cp.scan == "pick":
+            if cp.move(button):
+                self.ann.sfx("blip")
+                self._send_cursor()
+            return
+        if cp.scan:
+            return
+        if cp.full:
+            self.ann.sfx("key")
+            self._flash("CHAIN FULL // BANK IT", "warn", 1.5)
+            return
+        q = cp.current
+        if q is None:
+            return
+        before = cp.chain
+        res = cp.answer(button)
         if res is None:
             return
-        answer = dict(button=self.captcha.buttons[button] if button < len(self.captcha.buttons) else "?",
-                      option=q.options[button] if q and button < len(q.options) else "")
+        answer = dict(button=cp.buttons[button] if button < len(cp.buttons) else "?",
+                      option=q.options[button] if button < len(q.options) else "")
         m = self.modules["CAPTCHA"]
-        m.progress = (self.captcha.index, len(self.captcha.questions))
+        m.progress = (cp.index, len(cp.questions))
         if res == "wrong":
+            lost = before
             self.ann.sfx("error")
-            self._flash("IDENTITY MISMATCH", "warn", 1.5)
-            self._emit("captcha", result="wrong", reveal="", **answer)
+            self._flash("IDENTITY MISMATCH" + (f" // {lost} LOST" if lost else ""), "warn", 1.6)
+            self._emit("captcha", result="wrong", reveal="", lost=lost, **answer)
             self._say("captcha_wrong", "low")
         else:
             m.last_progress = self.t
-            self._emit("captcha", result="correct",
-                       reveal=self.captcha.revealed[-1] if self.captcha.revealed else "", **answer)
-            if self._scan_possible():
-                # Reward: one Lightboard scan. The CAPTCHA (even the last question) carries
-                # on once the scan has run.
-                self.captcha.scan = "pick"
-                self.ann.sfx("progress")
-                self._flash("VERIFIED // LIGHTBOARD SCAN UNLOCKED", "ok", 1.8)
-                self._say("captcha_correct", "low")
-            elif res == "solved":
-                self._module_solved("CAPTCHA")
-            else:
-                self.ann.sfx("progress")
-                self._flash("VERIFIED", "ok", 1.2)
-                self._say("captcha_correct", "low")
+            self.ann.sfx("progress")
+            self._emit("captcha", result="correct", chain=cp.chain,
+                       reveal=cp.revealed[-1] if q.reveal else "", **answer)
+            self._flash("CHAIN FULL" if cp.full else f"VERIFIED // CHAIN {cp.chain}",
+                        "ok", 1.6)
+            self._say("captcha_correct", "low")
+            if q.reveal:
+                self._log(f"CAPTCHA reveal: {q.reveal}")
+        if cp.pool_done and cp.chain:
+            self._flash("NO QUESTIONS LEFT // TURN KEY TO BANK", "warn", 3.0)
+        self._check_captcha_done()
 
     def captcha_press(self, button: int) -> None:
-        """Select an answer and turn the key, in one go."""
+        """A button press (answers straight away)."""
         self.captcha_select(button)
-        self.captcha_confirm()
+
 
     # ---------------------------------------------------------------- code entry
     # Password (keyboard) before the compartment opens, radio passcode (Pico keypad, never the keyboard) after.
@@ -1160,6 +1207,7 @@ class Game:
         if name == "CAPTCHA":
             self.captcha.force_solve()
             self.scan_until = None
+            self._send_cursor()
         if name == "RADIO":
             self.radio.force_solve()
         self._module_solved(name, forced=True)
@@ -1212,7 +1260,9 @@ class Game:
             "phase": self.phase.value, "t": self.t, "penalty": self.penalty, "strikes": self.strikes,
             "modules": {n: {"state": m.state.value, "hints": m.hints_given} for n, m in self.modules.items()},
             "captcha_index": self.captcha.index,
-            "captcha_scan": bool(self.captcha.scan),
+            "captcha_scan": self.captcha.scan_size if self.captcha.scan else None,
+            "captcha_chain": self.captcha.chain,
+            "captcha_results": self.captcha.results,
             "captcha_scans": self.captcha.scans,
             "password_log": self.password_log[-200:],
             "secrets_used": sorted(self.password.secrets_used),
@@ -1259,14 +1309,18 @@ class Game:
                 m.hints_given = int(d.get("hints", 0))
                 m.activated_at = m.last_progress = self.t
         for _ in range(int(snap.get("captcha_index", 0))):
-            if not self.captcha.solved:
+            if not self.captcha.pool_done:
                 q = self.captcha.current
                 if q and q.reveal:
                     self.captcha.revealed.append(q.reveal)
                 self.captcha.index += 1
         self.captcha.scans = [tuple(int(v) for v in s) for s in snap.get("captcha_scans", [])]
-        if snap.get("captcha_scan"):
-            self.captcha.scan = "pick"          # an earned scan that hadn't run yet
+        self.captcha.chain = int(snap.get("captcha_chain", 0))
+        self.captcha.results = [bool(v) for v in snap.get("captcha_results", [])]
+        size = snap.get("captcha_scan")
+        if size is not None and size is not False:
+            self.captcha.scan = "pick"          # a bought clue that hadn't run yet
+            self.captcha.scan_size = 2 if size is True else int(size)
         if self.modules["PASSWORD"].state == ModState.SOLVED:
             self.password.force_solve()
             self.captcha_available = True

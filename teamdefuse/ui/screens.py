@@ -21,6 +21,7 @@ import pygame
 from ..config import ASSET_DIR
 from ..game import Game, ModState, Phase, SimonState
 from .codefeed import CodeFeed
+from ..puzzles import BANK_MAX, CLUE_NAMES, bank_clue
 from .theme import BUTTON_COLOURS, Theme
 
 W, H = 960, 540
@@ -712,109 +713,103 @@ class Renderer:
         return frame.bottom + 20
 
     def draw_captcha(self, surf, game: Game, now: float, r: pygame.Rect):
-        """The CAPTCHA as an identity scan: a radar sweeping on the left (one ring segment
-        per question: done / current / to come), the question and answers on the right.
-        Picture questions show a grid of pictures instead, like an online CAPTCHA."""
+        """The CAPTCHA as an identity scan with a bank, like a TV quiz: a radar on the left (one
+        ring segment per question: right / wrong / current / to come) above the bank ladder;
+        the question and answers on the right (picture questions as a grid, like an online
+        CAPTCHA). The clues themselves only ever appear on the Lightboard."""
         th = self.th
         cp = game.captcha
-        q = cp.current
         n = len(cp.questions)
-        self.box(surf, r, title=f"IDENTITY SCAN  //  STAGE {min(cp.index + 1, n)} OF {n}")
+        self.box(surf, r, title=f"IDENTITY SCAN  //  QUESTION {min(cp.index + 1, n)} OF {n}")
+        c = (r.left + 118, r.top + 92)
+        self._radar(surf, c, 58, now, cp)
+        self._bank_ladder(surf, cp, now, pygame.Rect(r.left + 22, r.top + 170, 192, r.height - 186))
+        x0 = r.left + 250
         if cp.scanning:
-            self._draw_scan(surf, cp, now, r)
+            self._draw_clue(surf, cp, now, pygame.Rect(x0, r.top + 26, r.right - 24 - x0, r.height - 48))
             return
-        if q is None:
+        q = cp.current
+        by = r.bottom - 22
+        if q is None:                                     # questions used up, chain to bank
+            self.t(surf, "NO QUESTIONS LEFT", (x0, r.top + 40), 26, th.hi)
+            self.t(surf, f"TURN KEY TO BANK {cp.chain}", (x0, by), 18,
+                   th.warn if self.blink(now, 1.0) else th.dim, "bottomleft")
             return
-        pics = q.pictures
-        rad = 74 if pics else 88
-        c = (r.left + (104 if pics else 120), r.top + (140 if pics else 150))
-        self._radar(surf, c, rad, now, n, cp.index)
-        self.t(surf, "SUBJECT", (c[0], c[1] + rad + 18), 14, th.dim, "midtop", glow=False)
-        self.t(surf, "UNVERIFIED", (c[0], c[1] + rad + 34), 20, th.warn if self.blink(now, 0.8) else th.dim,
-               "midtop")
-        if cp.revealed:                             # decrypted pieces, under the radar
-            y = c[1] + rad + 68
-            self.t(surf, "DECRYPTED", (c[0], y), 13, th.dim, "midtop", glow=False, face="timer")
-            for k, rev in enumerate(cp.revealed):
-                self.t(surf, rev, (c[0], y + 18 + k * 18), 16, th.warn, "midtop", glow=False)
-        x0 = r.left + (212 if pics else 250)
-        if pics:
+        if cp.full:
+            self.t(surf, "CHAIN FULL", (x0, r.top + 40), 30, th.warn)
+            self.t(surf, "BANK IT TO BUY THE FAULT SCAN", (x0, r.top + 80), 18, th.fg, glow=False)
+            self.t(surf, "TURN KEY TO BANK 5", (x0, by), 18, th.warn if self.blink(now, 0.8) else th.dim,
+                   "bottomleft")
+            return
+        if q.pictures:
+            x0 = r.left + 232
             self._captcha_pictures(surf, cp, q, now, pygame.Rect(x0, r.top + 22, r.right - 20 - x0, r.height - 62))
         else:
             self._captcha_list(surf, cp, q, pygame.Rect(x0, r.top + 28, r.right - 24 - x0, r.height - 60))
-        by = r.bottom - 22
-        if cp.selected is not None:
-            self.t(surf, "MATCH SELECTED  //  TURN KEY TO CONFIRM", (x0, by), 18,
-                   th.warn if self.blink(now, 1.2) else th.dim, "bottomleft")
-        else:
-            self.t(surf, "AWAITING INPUT  //  PRESS A BUTTON", (x0, by), 18, th.dim, "bottomleft", glow=False)
+        prompt = "PRESS A BUTTON TO ANSWER"
+        if cp.chain:
+            prompt += f"  //  KEY = BANK {cp.chain}"
+        self.t(surf, prompt, (x0, by), 18, th.dim, "bottomleft", glow=False)
 
-    def _draw_scan(self, surf, cp, now: float, r: pygame.Rect):
-        """The reward for a right answer: a map of the Lightboard's 8x7 lamps (positions only,
-        never their state) with a 2x2 cursor. The buttons move it, the key scans that square;
-        the Lightboard itself then shows how many of its four lamps are right."""
+    def _bank_ladder(self, surf, cp, now: float, area: pygame.Rect):
+        """Five rungs, 1 at the bottom: lit up to the current chain. Rungs 1, 3 and 5 name the
+        clue that banking there buys (the best rung reached counts)."""
         th = self.th
-        n = len(cp.questions)
-        c = (r.left + 120, r.top + 150)
-        self._radar(surf, c, 88, now, n, cp.index)
-        self.t(surf, "SUBJECT", (c[0], c[1] + 106), 14, th.dim, "midtop", glow=False)
-        self.t(surf, "VERIFIED", (c[0], c[1] + 122), 20, th.fg, "midtop")
-        running = cp.scan == "running"
-        x0 = r.left + 250
-        self.t(surf, "LIGHTBOARD SCAN", (x0, r.top + 26), 26, th.hi)
-        self.t(surf, "ONE SQUARE OF FOUR LAMPS", (x0, r.top + 56), 14, th.dim, glow=False, face="timer")
-        cell = 27
-        grid = pygame.Rect(x0 + 18, r.top + 92, 8 * cell, 7 * cell)
-        for col in range(8):
-            self.t(surf, chr(ord("A") + col), (grid.left + col * cell + cell / 2, grid.top - 4), 13, th.dim,
-                   "midbottom", glow=False)
-        for row in range(7):
-            self.t(surf, str(row + 1), (grid.left - 6, grid.top + row * cell + cell / 2), 13, th.dim,
-                   "midright", glow=False)
-        for sx, sy, _n in cp.scans:                  # squares scanned before (no result shown)
-            self.outline(surf, th.faint, (grid.left + sx * cell + 2, grid.top + sy * cell + 2,
-                                          2 * cell - 4, 2 * cell - 4), 1)
-        cx, cy = cp.cursor
-        # While the board runs the scan, the screen chases round the same four lamps.
-        chase = [(0, 0), (1, 0), (1, 1), (0, 1)][int(now / 0.15) % 4] if running else None
-        for row in range(7):
-            for col in range(8):
-                p = (grid.left + col * cell + cell / 2, grid.top + row * cell + cell / 2)
-                inside = cx <= col <= cx + 1 and cy <= row <= cy + 1
-                if chase is not None and inside and (col - cx, row - cy) == chase:
-                    self.circle(surf, th.warn, p, 8)
-                else:
-                    self.circle(surf, th.dim if inside else th.faint, p, 7 if inside else 6, 0 if inside else 1)
-        sq = pygame.Rect(grid.left + cx * cell, grid.top + cy * cell, 2 * cell, 2 * cell)
-        if running or self.blink(now, 0.9):
-            self.outline(surf, th.warn, sq, 2)
-        name = f"{chr(ord('A') + cx)}{cy + 1}"
-        below = cy < 5                               # the square's name, under it (or above at the bottom)
-        self.t(surf, name, (sq.centerx, sq.bottom + 3 if below else sq.top - 3), 13, th.warn,
-               "midtop" if below else "midbottom", glow=False, face="timer")
-        # Legend: which button moves the cursor where
-        lx, ly = grid.right + 26, grid.top + 6
-        self.t(surf, "MOVE", (lx, ly - 4), 13, th.dim, glow=False, face="timer")
-        dirs = ((-1, 0), (1, 0), (0, -1), (0, 1))
-        for i, (dx, dy) in enumerate(dirs):
-            name_b = cp.buttons[i] if i < len(cp.buttons) else "?"
-            col = BUTTON_COLOURS.get(name_b.upper(), th.fg)
-            y = ly + 24 + i * 30
-            self.circle(surf, col if not running else _mix(th.panel, col, 0.4), (lx + 10, y), 9)
-            ax, ay = lx + 40, y                       # arrow
-            tip = (ax + dx * 9, ay + dy * 9)
-            base = ((ax - dx * 6 - dy * 7, ay - dy * 6 - dx * 7), (ax - dx * 6 + dy * 7, ay - dy * 6 + dx * 7))
-            self.polygon(surf, th.fg if not running else th.faint, (tip, *base))
-        self.t(surf, "KEY = SCAN", (lx, ly + 24 + 4 * 30 - 10), 13, th.dim, glow=False, face="timer")
-        by = r.bottom - 22
-        if running:
-            self.t(surf, f"SCANNING {name}  //  WATCH THE LIGHTBOARD", (x0, by), 18,
-                   th.warn if self.blink(now, 0.6) else th.dim, "bottomleft")
-        else:
-            self.t(surf, f"TURN KEY TO SCAN {name}", (x0, by), 18, th.warn if self.blink(now, 1.2) else th.dim,
-                   "bottomleft")
+        self.t(surf, "BANK", (area.left, area.top - 2), 13, th.dim, glow=False, face="timer")
+        h = (area.height - 18) / BANK_MAX
+        best = bank_clue(cp.chain)
+        for k in range(1, BANK_MAX + 1):
+            y = area.bottom - k * h
+            rung = pygame.Rect(area.left, y + 2, area.width, h - 4)
+            on = k <= cp.chain
+            label = {1: 2, 3: 3, 5: 0}.get(k)
+            if on:
+                self.fill(surf, th.warn if k == cp.chain else _mix(th.panel, th.warn, 0.45), rung)
+            else:
+                self.outline(surf, th.faint, rung, 1)
+            col = th.bg if on else th.dim
+            self.t(surf, str(k), (rung.left + 10, rung.centery), 18, col, "midleft", glow=False)
+            if label is not None:
+                buys = best == label and cp.chain > 0
+                self.t(surf, CLUE_NAMES[label], (rung.right - 8, rung.centery), 14,
+                       col if not buys else th.bg, "midright", glow=False, face="timer")
 
-    def _radar(self, surf, c, rad, now: float, n: int, index: int):
+    def _draw_clue(self, surf, cp, now: float, area: pygame.Rect):
+        """A bought clue being aimed or run. Nothing about the result is shown here: the
+        players have to watch the Lightboard."""
+        th = self.th
+        name = CLUE_NAMES[cp.scan_size]
+        self.t(surf, "CLUE BOUGHT", (area.left, area.top), 14, th.dim, glow=False, face="timer")
+        self.t(surf, name, (area.left, area.top + 18), 34, th.hi)
+        by = area.bottom
+        if cp.scan == "running":
+            self.t(surf, "TRANSMITTING TO LIGHTBOARD", (area.left, area.top + 78), 20, th.fg)
+            self.t(surf, "WATCH THE LIGHTBOARD", (area.left, by), 20, th.warn if self.blink(now, 0.6) else th.dim,
+                   "bottomleft")
+            return
+        if not cp.scan_size:                           # a fault scan cut short by Simon
+            self.t(surf, "TURN KEY TO RUN IT", (area.left, by), 20, th.warn if self.blink(now, 1.0) else th.dim,
+                   "bottomleft")
+            return
+        self.t(surf, "AIM THE BLINKING SQUARE", (area.left, area.top + 74), 20, th.fg)
+        self.t(surf, "ON THE LIGHTBOARD", (area.left, area.top + 98), 20, th.fg)
+        ly = area.top + 142
+        dirs = ((-1, 0, "LEFT"), (1, 0, "RIGHT"), (0, -1, "UP"), (0, 1, "DOWN"))
+        for i, (dx, dy, word) in enumerate(dirs):
+            bname = cp.buttons[i] if i < len(cp.buttons) else "?"
+            col = BUTTON_COLOURS.get(bname.upper(), th.fg)
+            x = area.left + (i % 2) * 160
+            y = ly + (i // 2) * 34
+            self.circle(surf, col, (x + 10, y), 9)
+            ax = x + 36
+            tip = (ax + dx * 8, y + dy * 8)
+            base = ((ax - dx * 6 - dy * 7, y - dy * 6 - dx * 7), (ax - dx * 6 + dy * 7, y - dy * 6 + dx * 7))
+            self.polygon(surf, th.fg, (tip, *base))
+            self.t(surf, word, (ax + 18, y), 16, th.fg, "midleft", glow=False)
+        self.t(surf, "TURN KEY TO SCAN", (area.left, by), 20, th.warn if self.blink(now, 1.2) else th.dim,
+               "bottomleft")
+
+    def _radar(self, surf, c, rad, now: float, cp):
         th = self.th
         for k in (1.0, 0.7, 0.4):
             self.circle(surf, th.faint, c, rad * k, 1)
@@ -825,10 +820,14 @@ class Renderer:
             aa = a - k * 0.05
             self.line(surf, _mix(th.panel, th.fg, 1 - k / 10), c,
                       (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2)
+        n = len(cp.questions)
         seg = 2 * math.pi / max(1, n)
-        ring = pygame.Rect(c[0] - rad - 10, c[1] - rad - 10, 2 * rad + 20, 2 * rad + 20)
+        ring = pygame.Rect(c[0] - rad - 9, c[1] - rad - 9, 2 * rad + 18, 2 * rad + 18)
         for i in range(n):
-            col = th.fg if i < index else th.warn if i == index else th.faint
+            if i < len(cp.results):
+                col = th.fg if cp.results[i] else th.alert
+            else:
+                col = th.warn if i == cp.index else th.faint
             self.arc(surf, col, ring, i * seg + 0.08, (i + 1) * seg - 0.08, 4)
 
     def _captcha_list(self, surf, cp, q, area: pygame.Rect):
@@ -843,17 +842,13 @@ class Renderer:
             name = cp.buttons[i] if i < len(cp.buttons) else "?"
             col = BUTTON_COLOURS.get(name.upper(), th.fg)
             row = pygame.Rect(area.left, y + i * 44, area.width, 36)
-            chosen = cp.selected == i
-            self.circle(surf, col if chosen else _mix(th.panel, col, 0.45), (row.left + 14, row.centery), 10)
-            if chosen:
-                self.circle(surf, th.hi, (row.left + 14, row.centery), 14, 2)
-                self.outline(surf, th.hi, row, 1)
-            self.t(surf, opt, (row.left + 38, row.centery), 28, th.hi if chosen else th.fg, "midleft")
+            self.circle(surf, col, (row.left + 14, row.centery), 10)
+            self.t(surf, opt, (row.left + 38, row.centery), 28, th.fg, "midleft")
 
     def _captcha_pictures(self, surf, cp, q, now: float, area: pygame.Rect):
         """A picture question, like an online CAPTCHA: a header bar with the question, then a
         2x2 grid of pictures (one per button, or one picture cut into four squares). Each tile
-        has its button colour along the top; the picked one shrinks and gets a tick."""
+        has its button colour along the top."""
         th = self.th
         lines = th.wrap(q.text, 22, area.width - 24)[:2]
         head = pygame.Rect(area.left, area.top, area.width, 22 + 24 * len(lines))
@@ -869,22 +864,14 @@ class Renderer:
         for i, tile in enumerate(tiles):
             name = cp.buttons[i] if i < len(cp.buttons) else "?"
             col = BUTTON_COLOURS.get(name.upper(), th.fg)
-            chosen = cp.selected == i
-            inner = tile.inflate(-16, -16) if chosen else tile   # online CAPTCHAs shrink the picked tile
             self.fill(surf, th.bg, tile)
-            pic = self._captcha_tile(q, i, inner.size, grid.size, (tw, tt), gap)
+            pic = self._captcha_tile(q, i, tile.size, grid.size, (tw, tt), gap)
             if pic is not None:
-                surf.blit(pic, self.R(inner))
+                surf.blit(pic, self.R(tile))
             else:
-                self.fill(surf, th.faint, inner)
-                self.t(surf, "NO IMAGE", inner.center, 16, th.dim, "center", glow=False)
-            self.fill(surf, col, (inner.left, inner.top, inner.width, 6))
-            if chosen:
-                self.outline(surf, th.hi, tile, 2)
-                cc = (tile.left + 13, tile.top + 13)
-                self.circle(surf, th.fg, cc, 11)
-                self.line(surf, th.bg, (cc[0] - 5, cc[1]), (cc[0] - 1, cc[1] + 4), 2.5)
-                self.line(surf, th.bg, (cc[0] - 1, cc[1] + 4), (cc[0] + 6, cc[1] - 4), 2.5)
+                self.fill(surf, th.faint, tile)
+                self.t(surf, "NO IMAGE", tile.center, 16, th.dim, "center", glow=False)
+            self.fill(surf, col, (tile.left, tile.top, tile.width, 6))
 
     def _captcha_tile(self, q, i: int, size, grid_size, tile_size, gap: int):
         """Picture i of a question, scaled (and cropped) to fill size, in native pixels. With

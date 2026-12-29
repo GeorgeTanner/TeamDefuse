@@ -7,7 +7,9 @@
 //
 // From the Uno Q: ARM (pick puzzle by DIFF) -> ENABLE (lamps on, play) -> CMD:EJECT after SOLVED
 //                 CMD:SEG:<text> (show steady), CMD:SEGBLINK:<text> (blink), CMD:SEG: (blank)
-//                 CMD:PROBE:<x>:<y> (CAPTCHA clue: scan the 2x2 square with top left lamp x, y)
+//                 CAPTCHA clues: CMD:CURSOR:<x>:<y>:<size> (blink the square being aimed at,
+//                 size 0 = off), CMD:PROBE:<x>:<y>:<size> (scan a 2x2 or 3x3 square),
+//                 CMD:FAULTS (sweep the board, then blink up to 4 wrong lamps)
 // Reports:        PROG:<lamps correct>:56, SOLVED, EVT:PROBE:<n correct>, EVT:PROBE_DONE
 // Bench commands: ARM, ENABLE, CMD:TEST (lamp chase), CMD:EJECT, CMD:SOLVE,
 //   CMD:SEGTEST (each display digit in turn, to check SEG_DIGIT_MAP),
@@ -64,11 +66,17 @@ struct Handler : LinkHandler {
     uint32_t now = millis();
     if (!strcmp(name, "EJECT")) ejector.fire(now, EJECT_PULSE_MS);
     else if (!strcmp(name, "SOLVE")) board.forceSolve(now);
-    else if (!strcmp(name, "PROBE")) {          // CAPTCHA clue: arg "<x>:<y>"
-      int x = -1, y = -1;
-      if (sscanf(arg, "%d:%d", &x, &y) == 2 && x >= 0 && y >= 0 &&
-          board.probe((uint8_t)x, (uint8_t)y, now) < 0)
+    else if (!strcmp(name, "PROBE")) {          // CAPTCHA clue: arg "<x>:<y>[:<size>]"
+      int x = -1, y = -1, size = 2;
+      if (sscanf(arg, "%d:%d:%d", &x, &y, &size) >= 2 && x >= 0 && y >= 0 &&
+          board.probe((uint8_t)x, (uint8_t)y, now, (uint8_t)size) < 0)
         qlink.event("PROBE_DONE");              // can't run now: don't leave the Q waiting
+    } else if (!strcmp(name, "FAULTS")) {       // CAPTCHA clue: show up to 4 wrong lamps
+      if (board.faults(now, entropySeed() ^ now) < 0) qlink.event("PROBE_DONE");
+    } else if (!strcmp(name, "CURSOR")) {       // arg "<x>:<y>:<size>", size 0 = off
+      int x = 0, y = 0, size = 0;
+      if (sscanf(arg, "%d:%d:%d", &x, &y, &size) == 3 && x >= 0 && y >= 0 && size >= 0)
+        board.setCursor((uint8_t)x, (uint8_t)y, (uint8_t)size, now);
     }
     else if (!strcmp(name, "TEST")) testUntil = now + 56 * 120;
     else if (!strcmp(name, "DEBUG")) debug = atoi(arg) != 0;

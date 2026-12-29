@@ -84,7 +84,7 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
 | `CMD:SEG:12345` | shows text on the Lightboard 7-seg (`CMD:SEG:` blanks it, `CMD:SEGBLINK:Err` blinks) |
 | `CMD:SEGTEST` | lights each 7-seg digit in turn, left to right: use this to fix `SEG_DIGIT_MAP` |
 | `CMD:SOLVE` | forces the solved state |
-| `CMD:PROBE:3:2` | Lightboard: scans the 2×2 square whose top left lamp is column 3, row 2 (0-based), like a CAPTCHA reward |
+| `CMD:CURSOR:3:2:2` / `CMD:PROBE:3:2:2` / `CMD:FAULTS` | Lightboard CAPTCHA clues: aim a 2×2 (or `:3` 3×3) square with top left lamp column 3, row 2 (0-based), scan it, or show up to 4 wrong lamps |
 
 **Status LED:**
 * **Slow blink:** OK.
@@ -133,13 +133,19 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   puzzle.
 * **Paused by Simon:** the Uno Q sends `DISABLE`; lamps go dark and any flips made while
   paused are ignored, so the board resumes exactly where it was on `ENABLE`.
-* **Scan (CAPTCHA reward):** `CMD:PROBE:<x>:<y>` from the Q picks the 2×2 square whose top
-  left lamp is (x, y), x 0–6, y 0–5. Its four lamps chase clockwise (top left, top right,
-  bottom right, bottom left) for two turns, go dark for 0.5 s, then all four flash once per
-  lamp in the square that matches the target, or stay dark for 5 s if none do. The rest of
-  the board shows as normal. It reports `EVT:PROBE:<n>` at the start and `EVT:PROBE_DONE` at
-  the end (also when `DISABLE` or solving cuts it short; straight away if it can't run).
-  Timings: `PROBE_*` in `LightboardLogic.h`.
+* **CAPTCHA clues** (the Q sends these when the players bank answers; the result is only
+  ever shown on the lamps):
+  * `CMD:CURSOR:<x>:<y>:<size>`: the size×size square (2 or 3) whose top left lamp is
+    (x, y) blinks, so the players can see where they're aiming. Size 0 clears it.
+  * `CMD:PROBE:<x>:<y>:<size>`: that square's outer lamps chase clockwise for two turns,
+    0.5 s dark, then the whole square flashes once per lamp in it that matches the target,
+    or stays dark for 5 s if none do.
+  * `CMD:FAULTS`: the whole board lights, a quarter-turn wedge sweeps round it twice, then
+    only (up to) 4 wrong lamps, picked at random, blink 6 times.
+  * The rest of the board shows as normal during a scan. Reports `EVT:PROBE:<n>` at the
+    start and `EVT:PROBE_DONE` at the end (also when `DISABLE` or solving cuts it short;
+    straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*` in
+    `LightboardLogic.h`.
 * **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms. This feeds the hint clock
   and the facilitator console only; players never see it.
 * **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.

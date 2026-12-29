@@ -63,7 +63,7 @@ class Facilitator:
             Action("L", "FORCE LOSE", g.force_lose, ig),
             Action("R", "RESET TO STANDBY", g.reset_to_standby, lambda: g.phase != Phase.BOOT),
             Action("U", "RELEASE ALL LOCKS", g.unlock_all, lambda: g.phase not in IN_GAME),
-            Action("K", "CAPTCHA KEY TURN", self._captcha_key, lambda: True),
+            Action("K", "CAPTCHA KEY TURN (BANK)", self._captcha_key, lambda: True),
             Action("Z", "CAPTCHA BTN 1 (RED)", lambda: self._captcha_button(0), lambda: True),
             Action("X", "CAPTCHA BTN 2 (GREEN)", lambda: self._captcha_button(1), lambda: True),
             Action("C", "CAPTCHA BTN 3 (BLUE)", lambda: self._captcha_button(2), lambda: True),
@@ -81,7 +81,8 @@ class Facilitator:
         """One turn of the spring-return key (turn and release)."""
         g = self.game
         m = g.modules["CAPTCHA"]
-        before, q, sel = m.state, g.captcha.index, g.captcha.selected
+        cp = g.captcha
+        before, chain, scan = m.state, cp.chain, cp.scan
         g.on_hw_event(HwEvent("captcha_key", 1))       # applied now, so the message is right
         g.on_hw_event(HwEvent("captcha_key", 0))
         if g.phase not in IN_GAME:
@@ -90,14 +91,19 @@ class Facilitator:
             return "KEY TURNED - NO EFFECT: INPUTS FROZEN (PAUSED / SELF-DESTRUCT)"
         if before == ModState.LOCKED:
             if m.state == ModState.ACTIVE:
-                return "KEY TURNED - CAPTCHA STARTED: [Z][X][C][B] SELECT, [K] CONFIRM"
+                return "KEY TURNED - CAPTCHA STARTED: [Z][X][C][B] ANSWER, [K] BANK"
             return "KEY TURNED - NO EFFECT: CAPTCHA STARTS ONCE ACCESS CONTROL IS SOLVED ([1])"
         if before == ModState.SOLVED:
             return "KEY TURNED - IDENT VERIFY ALREADY SOLVED"
-        if sel is None:
-            return "KEY TURNED - NOTHING SELECTED: [Z][X][C][B] FIRST"
-        ok = g.captcha.index > q
-        return f"KEY TURNED - QUESTION {q + 1}: {'CORRECT' if ok else 'WRONG'}"
+        if scan == "pick":
+            return "KEY TURNED - CLUE FIRED ON THE LIGHTBOARD"
+        if scan == "running":
+            return "KEY TURNED - NO EFFECT: CLUE RUNNING ON THE LIGHTBOARD"
+        if not chain:
+            return "KEY TURNED - NOTHING TO BANK: ANSWER WITH [Z][X][C][B]"
+        if cp.scan == "pick" and cp.scan_size:
+            return f"KEY TURNED - {chain} BANKED: AIM WITH [Z][X][C][B], [K] TO SCAN"
+        return f"KEY TURNED - {chain} BANKED"
 
     def _captcha_button(self, i: int) -> str:
         g = self.game
@@ -107,10 +113,16 @@ class Facilitator:
         if g.inputs_frozen:
             return f"{label}: NO EFFECT - INPUTS FROZEN (PAUSED / SELF-DESTRUCT)"
         if g.modules["CAPTCHA"].state == ModState.ACTIVE:
-            g.on_hw_event(HwEvent("captcha_button", i))
-            q = g.captcha.current
+            cp = g.captcha
+            if cp.scan == "pick" and cp.scan_size:
+                g.on_hw_event(HwEvent("captcha_button", i))
+                return f"{label}: CURSOR {cp.cursor[0] + 1},{cp.cursor[1] + 1} - [K] TO SCAN"
+            q, n = cp.current, len(cp.results)
             opt = q.options[i] if q and i < len(q.options) else "?"
-            return f"{label}: SELECTED {opt} - [K] TURN KEY TO CONFIRM"
+            g.on_hw_event(HwEvent("captcha_button", i))
+            if len(cp.results) == n:
+                return f"{label}: NO EFFECT - " + ("BANK FIRST ([K])" if cp.full or q is None else "CLUE RUNNING")
+            return f"{label}: {opt} - {'RIGHT, CHAIN ' + str(cp.chain) if cp.results[-1] else 'WRONG, CHAIN LOST'}"
         g.on_hw_event(HwEvent("captcha_button", i))
         if g.modules["CAPTCHA"].state == ModState.SOLVED:
             return f"{label}: NO EFFECT - IDENT VERIFY ALREADY SOLVED"
@@ -247,8 +259,8 @@ class Facilitator:
             rep = f"[{m.reported}]" if m.reported else ""
             prog = f"{m.progress[0]}/{m.progress[1]}" if m.progress[1] else ""
             lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
-        sel = g.captcha.selected
-        cap = f"{g.captcha.index}/{len(g.captcha.questions)}" + (f" SEL {sel + 1}" if sel is not None else "")
+        cp = g.captcha
+        cap = f"{cp.index}/{len(cp.questions)} CHAIN {cp.chain}" + (f" CLUE {cp.scan.upper()}" if cp.scan else "")
         keypad = "" if not g.numpad_module else ("  KEYPAD OK" if g.numpad_online else "  KEYPAD NO LINK")
         lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}{keypad}")
         if g.phase == Phase.STANDBY:   # pre-flight check before a session

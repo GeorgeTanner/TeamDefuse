@@ -247,21 +247,50 @@ class CaptchaQuestion:
         return bool(self.images or self.image)
 
 
+# Bank tiers: banking a chain of right answers buys a Lightboard clue.
+BANK_MAX = 5
+
+
+def bank_clue(chain: int) -> int | None:
+    """What banking `chain` right answers buys: 2 (2x2 scan), 3 (3x3 scan), 0 (show up to 4
+    wrong lamps) or None (nothing to bank)."""
+    if chain >= BANK_MAX:
+        return 0
+    if chain >= 3:
+        return 3
+    if chain >= 1:
+        return 2
+    return None
+
+
+CLUE_NAMES = {2: "2x2 SCAN", 3: "3x3 SCAN", 0: "FAULT SCAN"}
+
+
 @dataclass
 class CaptchaPuzzle:
+    """The CAPTCHA as a quiz with a bank, like a TV quiz.
+
+    Each question is asked once: a button answers it straight away. Right answers build a
+    chain (up to BANK_MAX); a wrong one loses the unbanked chain. Turning the key banks the
+    chain and buys a Lightboard clue (see bank_clue). For a 2x2 / 3x3 scan the players then
+    aim a cursor on the Lightboard with the buttons and turn the key to fire it. The CAPTCHA
+    is solved when every question has been asked and nothing is left to bank or scan."""
     questions: list[CaptchaQuestion]
     buttons: list[str]
     index: int = 0
     revealed: list[str] = field(default_factory=list)
     wrong: int = 0
-    selected: int | None = None     # answer picked with a button, confirmed by turning the key
-    # Lightboard scan, earned by each correct answer: a 2x2 cursor over the 8x7 lamp grid
-    # (positions 0..6 x 0..5, the square's top left lamp). "" | "pick" | "running".
+    chain: int = 0                    # right answers in a row, not banked yet
+    last: tuple[int, bool] | None = None   # last answer: (button, right), for the screen
+    # A bought clue: scan "" | "pick" (aiming the cursor) | "running"; size 2, 3 or 0 (faults)
     scan: str = ""
+    scan_size: int = 2
     cursor: list[int] = field(default_factory=lambda: [3, 2])
-    scans: list[tuple[int, int, int]] = field(default_factory=list)   # (x, y, correct; -1 unknown)
+    scans: list[tuple[int, int, int, int]] = field(default_factory=list)   # (x, y, size, n; -1 unknown)
+    banks: list[int] = field(default_factory=list)                          # chain banked each time
+    results: list[bool] = field(default_factory=list)                       # each question asked: right?
 
-    SCAN_COLS, SCAN_ROWS = 7, 6
+    COLS, ROWS = 8, 7                 # Lightboard lamps
     # Button -> cursor move, in button order RED GREEN BLUE YELLOW
     MOVES = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
@@ -280,63 +309,83 @@ class CaptchaPuzzle:
         return cls(questions=qs, buttons=buttons)
 
     @property
-    def solved(self) -> bool:
+    def pool_done(self) -> bool:
         return self.index >= len(self.questions)
 
     @property
+    def solved(self) -> bool:
+        return self.pool_done and self.chain == 0 and not self.scan
+
+    @property
     def current(self) -> CaptchaQuestion | None:
-        return None if self.solved else self.questions[self.index]
+        return None if self.pool_done else self.questions[self.index]
 
     @property
     def scanning(self) -> bool:
         return bool(self.scan)
 
-    def move(self, button: int) -> bool:
-        """Move the scan cursor (only while picking). Returns True if it moved."""
-        if self.scan != "pick" or not (0 <= button < len(self.MOVES)):
-            return False
-        dx, dy = self.MOVES[button]
-        x = min(max(self.cursor[0] + dx, 0), self.SCAN_COLS - 1)
-        y = min(max(self.cursor[1] + dy, 0), self.SCAN_ROWS - 1)
-        moved = [x, y] != self.cursor
-        self.cursor = [x, y]
-        return moved
+    @property
+    def full(self) -> bool:
+        return self.chain >= BANK_MAX
 
-    def scan_done(self, correct: int = -1) -> None:
-        if self.scan == "running":
-            self.scans.append((self.cursor[0], self.cursor[1], correct))
-        self.scan = ""
-
-    def select(self, button: int) -> bool:
+    def answer(self, button: int) -> str | None:
+        """A button answers the current question: 'right', 'wrong', or None if it can't
+        (no question, a clue being aimed, or the chain is full and must be banked)."""
         q = self.current
-        if q is None or not (0 <= button < len(q.options)):
-            return False
-        self.selected = button
-        return True
-
-    def confirm(self) -> str | None:
-        """Turning the key: checks the selected answer. Returns 'correct', 'wrong', 'solved',
-        or None when nothing is selected."""
-        q = self.current
-        if q is None or self.selected is None:
+        if q is None or self.scan or self.full or not (0 <= button < len(q.options)):
             return None
-        button, self.selected = self.selected, None
-        if q.options[button].upper() == q.answer.upper():
+        self.index += 1
+        right = q.options[button].upper() == q.answer.upper()
+        self.results.append(right)
+        if right:
+            self.chain += 1
             if q.reveal:
                 self.revealed.append(q.reveal)
-            self.index += 1
-            return "solved" if self.solved else "correct"
+            self.last = (button, True)
+            return "right"
         self.wrong += 1
+        self.chain = 0
+        self.last = (button, False)
         return "wrong"
 
     def press(self, button: int) -> str | None:
-        """Select and confirm in one go."""
-        return self.confirm() if self.select(button) else None
+        return self.answer(button)
+
+    def bank(self) -> int | None:
+        """Bank the chain: returns the clue it buys (2, 3 or 0) and starts aiming it, or None
+        if there's nothing to bank."""
+        clue = bank_clue(self.chain)
+        if clue is None or self.scan:
+            return None
+        self.banks.append(self.chain)
+        self.chain = 0
+        self.scan, self.scan_size = "pick", clue
+        self._clamp()
+        return clue
+
+    def _clamp(self) -> None:
+        size = self.scan_size or 2
+        self.cursor = [min(max(self.cursor[0], 0), self.COLS - size), min(max(self.cursor[1], 0), self.ROWS - size)]
+
+    def move(self, button: int) -> bool:
+        """Move the scan cursor (only while aiming a 2x2 / 3x3 scan). True if it moved."""
+        if self.scan != "pick" or not self.scan_size or not (0 <= button < len(self.MOVES)):
+            return False
+        before = list(self.cursor)
+        dx, dy = self.MOVES[button]
+        self.cursor = [self.cursor[0] + dx, self.cursor[1] + dy]
+        self._clamp()
+        return self.cursor != before
+
+    def scan_done(self, n: int = -1) -> None:
+        if self.scan == "running":
+            self.scans.append((self.cursor[0], self.cursor[1], self.scan_size, n))
+        self.scan = ""
 
     def force_solve(self) -> None:
-        self.selected = None
         self.scan = ""
-        while not self.solved:
+        self.chain = 0
+        while not self.pool_done:
             q = self.questions[self.index]
             if q.reveal:
                 self.revealed.append(q.reveal)

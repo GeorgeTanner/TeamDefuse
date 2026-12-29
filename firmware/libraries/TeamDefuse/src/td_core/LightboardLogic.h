@@ -17,13 +17,20 @@
 // paused are ignored: on re-enable the baseline absorbs them, so the board resumes exactly
 // where it was.
 //
-// Probe (a CAPTCHA clue, CMD:PROBE:<x>:<y> from the Q): the 2x2 square of lamps whose top
-// left lamp is (x, y) runs a "scan": the four lamps chase clockwise like a loading circle
-// for two turns, then all four flash once per lamp in the square that matches the target
-// (counted when the probe starts), or stay dark for 5 s if none do. The rest of the board
-// keeps showing as normal. Reports EVT:PROBE:<n> at the start and EVT:PROBE_DONE at the end
-// (also if it's cut short by DISABLE or by the puzzle being solved).
+// CAPTCHA clues (the Q banks answers and sends these; the clue is only ever shown here):
+//  * Cursor (CMD:CURSOR:<x>:<y>:<size>, size 2 or 3, 0 = off): the size x size square with
+//    top left lamp (x, y) blinks so the players can see where they're aiming.
+//  * Probe (CMD:PROBE:<x>:<y>:<size>): that square runs a "scan": its outer lamps chase
+//    clockwise like a loading circle for two turns, then the whole square flashes once per
+//    lamp in it that matches the target (counted when the probe starts), or stays dark for
+//    5 s if none do.
+//  * Faults (CMD:FAULTS): the whole board lights, a loading-circle sweep goes round it
+//    twice, then only (up to) four wrong lamps, picked at random, blink.
+// The rest of the board keeps showing as normal during a probe. Each reports
+// EVT:PROBE:<n> at the start (n = lamps right, or wrong lamps shown) and EVT:PROBE_DONE at
+// the end (also when DISABLE or solving cuts it short).
 #pragma once
+#include <math.h>
 #include "Core.h"
 
 namespace td {
@@ -39,6 +46,10 @@ class LightboardLogic {
   static const uint16_t PROBE_GAP_MS = 500;      // dark between the chase and the flashes
   static const uint16_t PROBE_FLASH_ON_MS = 350, PROBE_FLASH_OFF_MS = 350;
   static const uint16_t PROBE_NONE_MS = 5000;    // none correct: dark this long
+  static const uint16_t CURSOR_BLINK_MS = 300;
+  static const uint16_t FAULT_LIT_MS = 600;      // faults: whole board lit before the sweep
+  static const uint16_t FAULT_TURN_MS = 1200;    // one turn of the sweep
+  static const uint8_t FAULT_SHOW = 4, FAULT_BLINKS = 6;
 
   enum class Phase : uint8_t { Off, Playing, SolvedAnim, Solved };
 
@@ -75,6 +86,7 @@ class LightboardLogic {
   void arm() {
     phase_ = Phase::Off;
     enabled_ = baselineSet_ = paused_ = probing_ = false;
+    cursorSize_ = 0;
     lastSent_ = -1;
     events_.clear();
   }
@@ -96,31 +108,62 @@ class LightboardLogic {
     update(switches, now);
   }
 
-  // The four lamps of the square with top left lamp (x, y), x 0..6, y 0..5.
-  static uint64_t square(uint8_t x, uint8_t y) {
-    return lamp(x, y) | lamp(x + 1, y) | lamp(x, y + 1) | lamp(x + 1, y + 1);
+  // The lamps of the size x size square with top left lamp (x, y).
+  static uint64_t square(uint8_t x, uint8_t y, uint8_t size = 2) {
+    uint64_t m = 0;
+    for (uint8_t r = 0; r < size; r++)
+      for (uint8_t c = 0; c < size; c++) m |= lamp(x + c, y + r);
+    return m;
+  }
+  static bool fits(uint8_t x, uint8_t y, uint8_t size) {
+    return (size == 2 || size == 3) && x + size <= COLS && y + size <= ROWS;
   }
 
-  static uint32_t probeDuration(int correct) {
-    return (uint32_t)PROBE_STEP_MS * 4 * PROBE_TURNS + PROBE_GAP_MS +
-           (correct > 0 ? (uint32_t)correct * (PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS) : PROBE_NONE_MS);
+  // How long a probe runs: size 2 or 3, or 0 for faults (n = wrong lamps shown).
+  static uint32_t probeDuration(int n, uint8_t size = 2) {
+    uint32_t flashes = (uint32_t)PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS;
+    if (size == 0) return FAULT_LIT_MS + 2UL * FAULT_TURN_MS + PROBE_GAP_MS + FAULT_BLINKS * flashes;
+    uint32_t chase = (uint32_t)PROBE_STEP_MS * (size == 3 ? 8 : 4) * PROBE_TURNS;
+    return chase + PROBE_GAP_MS + (n > 0 ? (uint32_t)n * flashes : PROBE_NONE_MS);
   }
 
-  // Start a scan of a 2x2 square. Returns how many of its lamps match the target, or -1
-  // if it can't run now (not playing, paused, or outside the grid). A new probe replaces
-  // one still running.
-  int probe(uint8_t x, uint8_t y, uint32_t now) {
-    if (phase_ != Phase::Playing || !enabled_ || x >= TCOLS || y >= TROWS) return -1;
-    if (probing_) events_.push(Ev::ProbeDone);
-    uint64_t sq = square(x, y);
-    probeX_ = x;
-    probeY_ = y;
-    probeN_ = 4 - popcount64((current_ ^ target_) & sq);
-    probeAt_ = now;
-    probing_ = true;
-    events_.push(Ev::Probe, probeN_);
-    return probeN_;
+  bool setCursor(uint8_t x, uint8_t y, uint8_t size, uint32_t now) {
+    if (size == 0) {
+      cursorSize_ = 0;
+      return true;
+    }
+    if (!fits(x, y, size)) return false;
+    cursorX_ = x;
+    cursorY_ = y;
+    cursorSize_ = size;
+    cursorAt_ = now;
+    return true;
   }
+  uint8_t cursorSize() const { return cursorSize_; }
+
+  // Start a scan of a square. Returns how many of its lamps match the target, or -1 if it
+  // can't run now (not playing, paused, or outside the grid). A new probe replaces one
+  // still running; it also clears the cursor.
+  int probe(uint8_t x, uint8_t y, uint32_t now, uint8_t size = 2) {
+    if (phase_ != Phase::Playing || !enabled_ || !fits(x, y, size)) return -1;
+    uint64_t sq = square(x, y, size);
+    return startProbe(x, y, size, size * size - popcount64((current_ ^ target_) & sq), now);
+  }
+
+  // Faults: show up to FAULT_SHOW wrong lamps (random ones if there are more). Returns how
+  // many are shown, or -1 if it can't run now.
+  int faults(uint32_t now, uint32_t seed) {
+    if (phase_ != Phase::Playing || !enabled_) return -1;
+    uint64_t wrong = (current_ ^ target_) & lampMask();
+    Rng rng(seed);
+    faultMask_ = 0;
+    while (popcount64(faultMask_) < FAULT_SHOW && popcount64(faultMask_) < popcount64(wrong)) {
+      uint8_t i = (uint8_t)rng.below(LAMPS);
+      if (wrong & bit64(i)) faultMask_ |= bit64(i);
+    }
+    return startProbe(0, 0, 0, popcount64(faultMask_), now);
+  }
+  uint64_t faultMask() const { return faultMask_; }
 
   bool probing() const { return probing_; }
 
@@ -151,7 +194,7 @@ class LightboardLogic {
     } else if (phase_ == Phase::SolvedAnim && (uint32_t)(now - since_) >= SOLVED_FLASH_MS) {
       phase_ = Phase::Solved;
     }
-    if (probing_ && (uint32_t)(now - probeAt_) >= probeDuration(probeN_)) endProbe();
+    if (probing_ && (uint32_t)(now - probeAt_) >= probeDuration(probeN_, probeSize_)) endProbe();
   }
 
   void forceSolve(uint32_t now) {
@@ -161,7 +204,14 @@ class LightboardLogic {
   uint64_t lamps(uint32_t now) const {
     if (!enabled_) return 0;
     switch (phase_) {
-      case Phase::Playing: return probing_ ? probeLamps(now) : current_;
+      case Phase::Playing:
+        if (probing_) return probeSize_ ? probeLamps(now) : faultLamps(now);
+        if (cursorSize_) {
+          uint64_t sq = square(cursorX_, cursorY_, cursorSize_);
+          bool on = ((now - cursorAt_) / CURSOR_BLINK_MS) % 2 == 0;
+          return (current_ & ~sq) | (on ? sq : 0);
+        }
+        return current_;
       case Phase::SolvedAnim: return ((now - since_) / 250) % 2 == 0 ? lampMask() : 0;
       case Phase::Solved: return lampMask();  // all lamps lit = grid stable
       default: return 0;
@@ -175,24 +225,74 @@ class LightboardLogic {
   bool solved() const { return phase_ == Phase::SolvedAnim || phase_ == Phase::Solved; }
 
  private:
-  // Clockwise from the top left: TL, TR, BR, BL.
+  int startProbe(uint8_t x, uint8_t y, uint8_t size, int n, uint32_t now) {
+    if (probing_) events_.push(Ev::ProbeDone);
+    cursorSize_ = 0;
+    probeX_ = x;
+    probeY_ = y;
+    probeSize_ = size;
+    probeN_ = n;
+    probeAt_ = now;
+    probing_ = true;
+    events_.push(Ev::Probe, n);
+    return n;
+  }
+
+  // n flashes of `mask` (PROBE_FLASH_ON/OFF), f ms after they start.
+  static uint64_t flashes(uint64_t mask, int n, uint32_t f) {
+    uint32_t period = (uint32_t)PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS;
+    return (f / period < (uint32_t)n && f % period < PROBE_FLASH_ON_MS) ? mask : 0;
+  }
+
+  // The outer lamps of a square, clockwise from the top left.
+  uint64_t chaseLamp(uint8_t step) const {
+    static const uint8_t RING2[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    static const uint8_t RING3[8][2] = {{0, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}};
+    const uint8_t* p = probeSize_ == 3 ? RING3[step % 8] : RING2[step % 4];
+    return lamp(probeX_ + p[0], probeY_ + p[1]);
+  }
+
   uint64_t probeLamps(uint32_t now) const {
-    uint64_t sq = square(probeX_, probeY_);
-    uint64_t lit = 0;
+    uint64_t sq = square(probeX_, probeY_, probeSize_), lit = 0;
     uint32_t t = now - probeAt_;
-    uint32_t chase = (uint32_t)PROBE_STEP_MS * 4 * PROBE_TURNS;
-    if (t < chase) {
-      switch ((t / PROBE_STEP_MS) % 4) {
-        case 0: lit = lamp(probeX_, probeY_); break;
-        case 1: lit = lamp(probeX_ + 1, probeY_); break;
-        case 2: lit = lamp(probeX_ + 1, probeY_ + 1); break;
-        default: lit = lamp(probeX_, probeY_ + 1); break;
-      }
-    } else if (t >= chase + PROBE_GAP_MS && probeN_ > 0) {
-      uint32_t f = t - chase - PROBE_GAP_MS, period = PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS;
-      if (f / period < (uint32_t)probeN_ && f % period < PROBE_FLASH_ON_MS) lit = sq;
-    }
+    uint32_t chase = (uint32_t)PROBE_STEP_MS * (probeSize_ == 3 ? 8 : 4) * PROBE_TURNS;
+    if (t < chase) lit = chaseLamp((uint8_t)(t / PROBE_STEP_MS));
+    else if (t >= chase + PROBE_GAP_MS) lit = flashes(sq, probeN_, t - chase - PROBE_GAP_MS);
     return (current_ & ~sq) | lit;
+  }
+
+  // Angle of each lamp round the board's centre, 0..255 clockwise from straight up.
+  static uint8_t lampAngle(uint8_t i) {
+    static uint8_t table[LAMPS];
+    static bool ready = false;
+    if (!ready) {
+      for (uint8_t k = 0; k < LAMPS; k++) {
+        float dx = (k % COLS) - (COLS - 1) / 2.0f, dy = (k / COLS) - (ROWS - 1) / 2.0f;
+        float a = atan2f(dx, -dy);                      // 0 = up, clockwise (rows go down)
+        if (a < 0) a += 6.2831853f;
+        table[k] = (uint8_t)(a * 256.0f / 6.2831853f);
+      }
+      ready = true;
+    }
+    return table[i];
+  }
+
+  // Faults: whole board lit, then a loading-circle sweep (a quarter-turn wedge) goes round
+  // twice, a gap, then only the chosen wrong lamps blink.
+  uint64_t faultLamps(uint32_t now) const {
+    uint32_t t = now - probeAt_;
+    if (t < FAULT_LIT_MS) return lampMask();
+    t -= FAULT_LIT_MS;
+    if (t < 2UL * FAULT_TURN_MS) {
+      uint8_t arm = (uint8_t)((t % FAULT_TURN_MS) * 256UL / FAULT_TURN_MS);
+      uint64_t lit = 0;
+      for (uint8_t i = 0; i < LAMPS; i++)
+        if ((uint8_t)(arm - lampAngle(i)) < 64) lit |= bit64(i);
+      return lit;
+    }
+    t -= 2UL * FAULT_TURN_MS;
+    if (t < PROBE_GAP_MS) return 0;
+    return flashes(faultMask_, FAULT_BLINKS, t - PROBE_GAP_MS);
   }
 
   void endProbe() {
@@ -203,6 +303,7 @@ class LightboardLogic {
 
   void solve(uint32_t now) {
     endProbe();
+    cursorSize_ = 0;
     current_ = target_;
     events_.push(Ev::Solved);
     phase_ = Phase::SolvedAnim;
@@ -214,7 +315,10 @@ class LightboardLogic {
   uint64_t solution_ = 0, target_ = 0, start_ = 0, baseline_ = 0, switches_ = 0, current_ = 0, pausedAt_ = 0;
   int lastSent_ = -1;
   bool probing_ = false;
-  uint8_t probeX_ = 0, probeY_ = 0;
+  uint8_t probeX_ = 0, probeY_ = 0, probeSize_ = 2;
+  uint8_t cursorX_ = 0, cursorY_ = 0, cursorSize_ = 0;
+  uint32_t cursorAt_ = 0;
+  uint64_t faultMask_ = 0;
   int probeN_ = 0;
   uint32_t probeAt_ = 0;
   uint32_t lastSentAt_ = 0, since_ = 0;
