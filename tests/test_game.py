@@ -1040,12 +1040,30 @@ def test_captcha_solved_when_pool_used_and_banked(rig):
     assert g.modules["CAPTCHA"].state == ModState.SOLVED
 
 
-def test_captcha_solved_straight_away_when_last_answer_is_wrong(rig):
+def test_captcha_below_the_pass_mark_restarts_without_banking(rig):
     g = _captcha_on(rig)
-    g.captcha.questions = g.captcha.questions[:4]
-    for k in range(len(g.captcha.questions)):
-        _answer(rig, right=False)
+    cp = g.captcha
+    cp.questions = cp.questions[:4]                # 75% of 4: 3 needed
+    assert cp.need == 3
+    for k in range(4):
+        _answer(rig, right=k < 2)                  # right, right, wrong, wrong: 2/4
+    assert g.modules["CAPTCHA"].state == ModState.ACTIVE
+    assert cp.round == 2 and cp.index == 0 and cp.results == [] and "RESTARTING" in g.flash.text
+    _answer(rig)
+    assert cp.chain == 0                           # no chain in later rounds
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.flash.text == "BANK CLOSED" and not cp.scan
+    for _ in range(3):
+        _answer(rig)
     assert g.modules["CAPTCHA"].state == ModState.SOLVED
+
+
+def test_captcha_pass_mark_counts_the_whole_round(rig):
+    g = _captcha_on(rig)
+    from teamdefuse.puzzles import CaptchaPuzzle
+    cp = CaptchaPuzzle.from_config(load_config())
+    assert len(cp.questions) == 20 and cp.need == 15
 
 
 def test_captcha_bank_when_lightboard_solved_gives_nothing(rig):
@@ -1106,5 +1124,12 @@ def test_captcha_chain_and_bought_clue_survive_restore(rig):
 def test_captcha_demo_pool_can_reach_every_bank_tier():
     from teamdefuse.puzzles import BANK_MAX, CaptchaPuzzle
     cp = CaptchaPuzzle.from_config(load_config())
-    assert len(cp.questions) >= 3 * BANK_MAX
+    assert len(cp.questions) >= 4 * BANK_MAX
     assert all(q.answer in q.options for q in cp.questions)
+
+
+def test_lightboard_lamps_report_reaches_the_game(rig):
+    g = rig.to_running()
+    rig.bus.inject("LIGHTBOARD", "LAMPS:80000000000001")
+    rig.tick(0.1)
+    assert g.modules["LIGHTBOARD"].lamps == (1 << 55) | 1

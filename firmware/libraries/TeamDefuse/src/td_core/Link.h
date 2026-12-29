@@ -161,6 +161,12 @@ class Link {
     else snprintf(out_, sizeof out_, "EVT:%s", name);
     send(out_);
   }
+  // LAMPS:<14 hex digits>: a 56-bit lamp pattern, bit i = lamp i (Lightboard: row * 8 + col)
+  void lamps(uint64_t bits) {
+    snprintf(out_, sizeof out_, "LAMPS:%06lX%08lX", (unsigned long)((bits >> 32) & 0xFFFFFFUL),
+             (unsigned long)(bits & 0xFFFFFFFFUL));
+    send(out_);
+  }
   void log(const char* text) {
     snprintf(out_, sizeof out_, "LOG:%s", text);
     send(out_);

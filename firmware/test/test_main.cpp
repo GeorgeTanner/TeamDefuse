@@ -126,6 +126,10 @@ TEST(test_link_handshake_and_states) {
   CHECK(link.enabled() && link.difficulty() == 3);
   CHECK(h.calls == (std::vector<std::string>{"diff3", "arm", "enable", "cmd START SHORT"}));
 
+  link.lamps(0x80000000000001ULL);
+  CHECK(io.lines() == (std::vector<std::string>{"LAMPS:80000000000001"}));
+  link.lamps(0xABCDEF12345678ULL);
+  CHECK(io.lines() == (std::vector<std::string>{"LAMPS:ABCDEF12345678"}));
   link.solved();
   l = io.lines();
   CHECK(l == (std::vector<std::string>{"SOLVED", "STATE:SOLVED"}));

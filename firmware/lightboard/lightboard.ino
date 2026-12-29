@@ -10,7 +10,9 @@
 //                 CAPTCHA clues: CMD:CURSOR:<x>:<y>:<size> (blink the square being aimed at,
 //                 size 0 = off), CMD:PROBE:<x>:<y>:<size> (scan a 2x2 or 3x3 square),
 //                 CMD:FAULTS (sweep the board, then blink up to 4 wrong lamps)
-// Reports:        PROG:<lamps correct>:56, SOLVED, EVT:PROBE:<n correct>, EVT:PROBE_DONE
+// Reports:        PROG:<lamps correct>:56, SOLVED, EVT:PROBE:<n correct>, EVT:PROBE_DONE,
+//                 LAMPS:<hex> (the puzzle's lamp pattern, for the CAPTCHA radar; no clue
+//                 animations) on every change, at most every 200 ms, and every 2 s anyway
 // Bench commands: ARM, ENABLE, CMD:TEST (lamp chase), CMD:EJECT, CMD:SOLVE,
 //   CMD:SEGTEST (each display digit in turn, to check SEG_DIGIT_MAP),
 //   CMD:DEBUG:1 (LOG:TOGGLE:<t>:<0|1> on every flip, LOG:SEG:<text> on every display change)
@@ -39,6 +41,20 @@ Tm1637 segDisplay(PIN_SEG_CLK, PIN_SEG_DIN);
 
 bool ioOk = false, debug = false;
 uint32_t nextRead = 0, nextRetry = 0, testUntil = 0, segTestUntil = 0, segRefresh = 0;
+uint32_t lampsAt = 0;
+uint64_t lampsSent = ~0ULL;
+
+// The puzzle's lamps (not the clue animations) for the Q's CAPTCHA radar.
+void reportLamps(uint32_t now) {
+  if (board.phase() == LightboardLogic::Phase::Off) return;
+  uint64_t l = board.solved() ? LightboardLogic::lampMask() : board.current();
+  uint32_t age = now - lampsAt;
+  if ((l != lampsSent && age >= 200) || age >= 2000) {
+    qlink.lamps(l);
+    lampsSent = l;
+    lampsAt = now;
+  }
+}
 char msg[48];
 
 void choosePuzzle() {
@@ -183,6 +199,7 @@ void loop() {
   pollInputs(now);
   board.update(toggles.stable(), now);
   forwardEvents();
+  reportLamps(now);
   ejector.update(now);
   updateDisplay(now);
 

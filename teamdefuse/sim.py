@@ -77,6 +77,10 @@ class SimLamps:
         self.probe = (0, 0, 0, len(self.faults), now)
         return len(self.faults)
 
+    def bits(self) -> int:
+        """The puzzle's lamps as LAMPS: reports them (bit = row * 8 + col)."""
+        return sum(1 << (r * self.COLS + c) for c, r in self.wrong)
+
     def done_at(self) -> float | None:
         if not self.probe:
             return None
@@ -138,6 +142,7 @@ class SimModule:
         self.later: list[tuple[float, str]] = []   # replies due later: (bus time, line)
         self.now = 0.0
         self.lamps = SimLamps() if name == "LIGHTBOARD" else None
+        self.lamps_at = 0.0
 
     def handle(self, m: Message) -> list[str]:
         self.sent.append(str(m))
@@ -205,6 +210,10 @@ class SimBus(ModuleBus):
             self._t0 = now
         for sm in self.mods.values():
             sm.now = now
+            if sm.lamps and sm.online and sm.state in ("ACTIVE", "SOLVED") and now >= sm.lamps_at:
+                sm.lamps_at = now + 2.0                     # like the board: every 2 s
+                bits = (1 << 56) - 1 if sm.state == "SOLVED" else sm.lamps.bits()
+                self._rx(sm.name, f"LAMPS:{bits:014X}")
             due = [ln for t, ln in sm.later if t <= now]
             if due:
                 sm.later = [(t, ln) for t, ln in sm.later if t > now]

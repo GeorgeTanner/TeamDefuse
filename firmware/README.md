@@ -146,6 +146,9 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
     start and `EVT:PROBE_DONE` at the end (also when `DISABLE` or solving cuts it short;
     straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*` in
     `LightboardLogic.h`.
+* **Lamp report:** `LAMPS:<14 hex digits>` (bit i = lamp row × 8 + col) whenever the
+  puzzle's lamps change (at most every 200 ms) and every 2 s anyway. It's the puzzle state
+  only, never the clue animations, and feeds the radar on the CAPTCHA screen.
 * **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms. This feeds the hint clock
   and the facilitator console only; players never see it.
 * **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.

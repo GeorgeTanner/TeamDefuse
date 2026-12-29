@@ -123,12 +123,17 @@ python -m teamdefuse --sim --windowed --fast
        | 5 | **Fault scan.** No aiming: the whole board lights, a loading-circle sweep goes round it twice, then only (up to) 4 wrong lamps blink. The chain stops at 5, so it must be banked. |
 
      * The screen shows the question (text answers as lamps in the button colours, or a
-       picture grid), a radar with one ring segment per question (green right, red wrong,
-       amber current), and the bank ladder.
-     * **Solved** (cartridge ejects) when every question has been asked and nothing is left
-       to bank. The demo has 15 questions (11 of them PLACEHOLDER text questions in
-       `config/default.toml`), so a team can reach the 5-bank; keep at least 15 when you
-       write your own. The facilitator log shows every bank and clue result.
+       picture grid), the score, the bank ladder, and a **radar of the Lightboard**: its 56
+       lamps (top row blue, middle rows amber, bottom row red; an empty circle is off), each
+       refreshed only as the sweep passes over it. The ring round it has one segment per
+       question (green right, red wrong, amber current). The Lightboard reports its lamps
+       with `LAMPS:<hex>`; the radar never shows the clue animations.
+     * **Passing:** a round ends when every question has been asked and nothing is left to
+       bank. With at least 75% right (`captcha.pass_ratio`; 15 of the 20 demo questions) it's
+       solved and the cartridge ejects. Otherwise it **restarts** from the first question,
+       and the bank is **closed** from then on: banking only works the first time through.
+       The demo has 20 questions, 16 of them PLACEHOLDER text questions in
+       `config/default.toml`.
      * No clue if the Lightboard is already solved. A clue cut short by Simon is offered
        again afterwards. `captcha.lightboard_scan = false` turns clues off.
      * **Picture questions** look like online CAPTCHAs: a "SELECT THE TILE" bar and a 2x2

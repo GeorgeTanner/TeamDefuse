@@ -1,6 +1,8 @@
 """Puzzle logic for the modules handled directly on the Uno Q. Pure Python, no pygame."""
 from __future__ import annotations
 
+import math
+
 import random
 from dataclasses import dataclass, field
 
@@ -273,8 +275,11 @@ class CaptchaPuzzle:
     Each question is asked once: a button answers it straight away. Right answers build a
     chain (up to BANK_MAX); a wrong one loses the unbanked chain. Turning the key banks the
     chain and buys a Lightboard clue (see bank_clue). For a 2x2 / 3x3 scan the players then
-    aim a cursor on the Lightboard with the buttons and turn the key to fire it. The CAPTCHA
-    is solved when every question has been asked and nothing is left to bank or scan."""
+    aim a cursor on the Lightboard with the buttons and turn the key to fire it.
+
+    At the end of a round (every question asked, nothing left to bank or scan) it's passed
+    with at least pass_ratio of the round's answers right; otherwise it restarts from the
+    first question. Banking only works in the first round."""
     questions: list[CaptchaQuestion]
     buttons: list[str]
     index: int = 0
@@ -288,7 +293,10 @@ class CaptchaPuzzle:
     cursor: list[int] = field(default_factory=lambda: [3, 2])
     scans: list[tuple[int, int, int, int]] = field(default_factory=list)   # (x, y, size, n; -1 unknown)
     banks: list[int] = field(default_factory=list)                          # chain banked each time
-    results: list[bool] = field(default_factory=list)                       # each question asked: right?
+    results: list[bool] = field(default_factory=list)                       # this round: right?
+    round: int = 1
+    pass_ratio: float = 0.75
+    passed: bool = False
 
     COLS, ROWS = 8, 7                 # Lightboard lamps
     # Button -> cursor move, in button order RED GREEN BLUE YELLOW
@@ -306,15 +314,48 @@ class CaptchaPuzzle:
             options = [str(o) for o in q.get("options", buttons[:n] if n else [])]
             qs.append(CaptchaQuestion(text=str(q["text"]), options=options, answer=str(q["answer"]),
                                       reveal=str(q.get("reveal", "")), images=images, image=image))
-        return cls(questions=qs, buttons=buttons)
+        return cls(questions=qs, buttons=buttons,
+                   pass_ratio=float(cfg.get_path("captcha.pass_ratio", 0.75)))
 
     @property
     def pool_done(self) -> bool:
         return self.index >= len(self.questions)
 
     @property
-    def solved(self) -> bool:
+    def round_over(self) -> bool:
         return self.pool_done and self.chain == 0 and not self.scan
+
+    @property
+    def solved(self) -> bool:
+        return self.passed
+
+    @property
+    def score(self) -> int:
+        return sum(self.results)
+
+    @property
+    def need(self) -> int:
+        """Right answers needed in a round to pass."""
+        return min(len(self.questions), math.ceil(self.pass_ratio * len(self.questions) - 1e-9))
+
+    @property
+    def can_bank(self) -> bool:
+        return self.round == 1
+
+    def end_round(self) -> str | None:
+        """Once a round is over: 'passed', or 'restart' (back to the first question, no
+        banking from now on). None while the round is still going."""
+        if self.passed:
+            return "passed"
+        if not self.round_over:
+            return None
+        if self.score >= self.need:
+            self.passed = True
+            return "passed"
+        self.round += 1
+        self.index = 0
+        self.results = []
+        return "restart"
 
     @property
     def current(self) -> CaptchaQuestion | None:
@@ -338,7 +379,8 @@ class CaptchaPuzzle:
         right = q.options[button].upper() == q.answer.upper()
         self.results.append(right)
         if right:
-            self.chain += 1
+            if self.can_bank:
+                self.chain += 1
             if q.reveal:
                 self.revealed.append(q.reveal)
             self.last = (button, True)
@@ -355,7 +397,7 @@ class CaptchaPuzzle:
         """Bank the chain: returns the clue it buys (2, 3 or 0) and starts aiming it, or None
         if there's nothing to bank."""
         clue = bank_clue(self.chain)
-        if clue is None or self.scan:
+        if clue is None or self.scan or not self.can_bank:
             return None
         self.banks.append(self.chain)
         self.chain = 0
@@ -385,6 +427,7 @@ class CaptchaPuzzle:
     def force_solve(self) -> None:
         self.scan = ""
         self.chain = 0
+        self.passed = True
         while not self.pool_done:
             q = self.questions[self.index]
             if q.reveal:

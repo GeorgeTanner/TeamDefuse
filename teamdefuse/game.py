@@ -74,6 +74,7 @@ class Module:
     online: bool = False
     progress: tuple[int, int] = (0, 0)
     reported: str = ""          # last STATE: the board reported
+    lamps: int | None = None    # LAMPS: the board's lamp pattern (Lightboard), if it reports one
     activated_at: float = 0.0
     solved_at: float | None = None
     last_progress: float = 0.0
@@ -758,6 +759,12 @@ class Game:
             return
         if self.phase not in IN_GAME or self.paused:
             return
+        if k == "LAMPS":
+            try:
+                m.lamps = int(msg.arg(0), 16) & ((1 << 56) - 1)
+            except ValueError:
+                pass
+            return
         if k == "PROG":
             try:
                 prog = (int(msg.arg(0)), int(msg.arg(1)))
@@ -845,8 +852,21 @@ class Game:
             not m.local and m.state == ModState.ACTIVE and m.online
 
     def _check_captcha_done(self) -> None:
-        if self.captcha.solved and self.modules["CAPTCHA"].state == ModState.ACTIVE:
+        """End of a round: passed (75% right by default) solves it, otherwise it restarts."""
+        cp = self.captcha
+        if self.modules["CAPTCHA"].state != ModState.ACTIVE:
+            return
+        score, n = cp.score, len(cp.questions)
+        res = cp.end_round()
+        if res == "passed":
+            self._log(f"CAPTCHA passed: {score}/{n} right")
             self._module_solved("CAPTCHA")
+        elif res == "restart":
+            self._log(f"CAPTCHA failed: {score}/{n} right, {cp.need} needed - restarting (round {cp.round}, no banking)")
+            self.ann.sfx("error")
+            self._flash(f"{score}/{n} VERIFIED // {cp.need} REQUIRED // RESTARTING", "warn", 3.5)
+            self.modules["CAPTCHA"].progress = (0, n)
+            self._emit("captcha_restart", score=score, need=cp.need, round=cp.round)
 
     def _send_cursor(self) -> None:
         """Show (or clear) the aiming cursor on the Lightboard itself."""
@@ -902,7 +922,7 @@ class Game:
         clue = cp.bank()
         if clue is None:
             self.ann.sfx("key")
-            self._flash("NOTHING TO BANK", "warn", 1.2)
+            self._flash("NOTHING TO BANK" if cp.can_bank else "BANK CLOSED", "warn", 1.2)
             return
         self.ann.sfx("progress")
         self._log(f"CAPTCHA: {chain} banked -> {CLUE_NAMES[clue]}")
@@ -1263,6 +1283,7 @@ class Game:
             "captcha_scan": self.captcha.scan_size if self.captcha.scan else None,
             "captcha_chain": self.captcha.chain,
             "captcha_results": self.captcha.results,
+            "captcha_round": self.captcha.round,
             "captcha_scans": self.captcha.scans,
             "password_log": self.password_log[-200:],
             "secrets_used": sorted(self.password.secrets_used),
@@ -1317,6 +1338,7 @@ class Game:
         self.captcha.scans = [tuple(int(v) for v in s) for s in snap.get("captcha_scans", [])]
         self.captcha.chain = int(snap.get("captcha_chain", 0))
         self.captcha.results = [bool(v) for v in snap.get("captcha_results", [])]
+        self.captcha.round = int(snap.get("captcha_round", 1))
         size = snap.get("captcha_scan")
         if size is not None and size is not False:
             self.captcha.scan = "pick"          # a bought clue that hadn't run yet

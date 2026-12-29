@@ -131,8 +131,9 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 #   bank 3-4  3x3 SCAN   the same with a 3x3 square
 #   bank 5    FAULT SCAN the whole board lights, a sweep goes round twice, then (up to) 4
 #                        wrong lamps blink. The chain stops at 5: bank it to go on.
-# Solved (and the cartridge ejects) when every question has been asked and nothing is left
-# to bank. No clue if the Lightboard is already solved. Optional per question:
+# At the end of a round (every question asked, nothing left to bank) it's passed (the
+# cartridge ejects) with pass_ratio of the answers right; otherwise it restarts from the
+# first question, and banking only works the first time through. No clue if the Lightboard is already solved. Optional per question:
 # reveal = "TEXT" writes that text to the facilitator log when answered right.
 # Picture questions, like online CAPTCHAs, show a 2x2 grid of pictures, one per button
 # (top left RED, top right GREEN, bottom left BLUE, bottom right YELLOW):
@@ -141,6 +142,7 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 # Pictures live in assets/images/captcha/ (any size: they're cropped to fit). The answer
 # is the button colour, e.g. answer = "BLUE".
 buttons = ["RED", "GREEN", "BLUE", "YELLOW"]
+pass_ratio      = 0.75      # right answers needed in a round to pass (else it restarts)
 lightboard_scan = true      # false: banking buys nothing
 scan_timeout    = 12        # s to wait for the board to finish a clue before carrying on
 
@@ -218,6 +220,31 @@ answer  = "HOBNOB"
 text    = "WHICH FLOOR IS THE KITCHEN ON?"
 options = ["GROUND", "FIRST", "SECOND", "THIRD"]
 answer  = "GROUND"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "HOW MANY PEOPLE WORK HERE?"
+options = ["UNDER 50", "50-100", "100-250", "OVER 250"]
+answer  = "100-250"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT IS THE COMPANY MOTTO?"
+options = ["ALWAYS ON TIME", "DELIVERING TOMORROW", "MOVING FORWARD", "WE GO FURTHER"]
+answer  = "WE GO FURTHER"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHICH CAR PARK SPACE IS THE BOSS'S?"
+options = ["1", "7", "12", "20"]
+answer  = "1"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "WHAT IS THE MOST USED MEETING ROOM?"
+options = ["OAK", "BEECH", "ELM", "WILLOW"]
+answer  = "OAK"
+
+[[captcha.questions]]                                         # PLACEHOLDER
+text    = "HOW MANY PARCELS SHIP ON A BUSY DAY?"
+options = ["500", "2,000", "10,000", "50,000"]
+answer  = "10,000"
 
 [simon]
 # While Simon runs, every other puzzle is paused (boards disabled, typing/buttons ignored,

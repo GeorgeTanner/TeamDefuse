@@ -260,7 +260,7 @@ class Facilitator:
             prog = f"{m.progress[0]}/{m.progress[1]}" if m.progress[1] else ""
             lines.append(f"{m.name:<10} {m.state.value:<7} {rep:<9} {prog:<6} {g.bus.info(m.name)[:16]}")
         cp = g.captcha
-        cap = f"{cp.index}/{len(cp.questions)} CHAIN {cp.chain}" + (f" CLUE {cp.scan.upper()}" if cp.scan else "")
+        cap = f"R{cp.round} {cp.index}/{len(cp.questions)} OK {cp.score}/{cp.need} CHAIN {cp.chain}" + (f" CLUE {cp.scan.upper()}" if cp.scan else "")
         keypad = "" if not g.numpad_module else ("  KEYPAD OK" if g.numpad_online else "  KEYPAD NO LINK")
         lines.append(f"ANSWERS  PW {g.password.answer}  RADIO {g.radio.answer}  CAPTCHA {cap}{keypad}")
         if g.phase == Phase.STANDBY:   # pre-flight check before a session

@@ -78,7 +78,10 @@ class Renderer:
         self._qr_cache: dict = {}
         self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
         self.wrong_style = str(cfg.get_path("password.wrong_style", "ghost"))
-        self._pic_cache: dict = {}  # CAPTCHA picture tiles, scaled        self._typed = 0           # characters typed on the intro screen (typing sound)
+        self._pic_cache: dict = {}  # CAPTCHA picture tiles, scaled
+        self._radar_lamps: dict[int, tuple[bool, float]] = {}   # lamp -> (shown on, when the sweep last passed)
+        self._radar_angle: float | None = None
+        self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
     # ------------------------------------------------------------------ scaling helpers
@@ -720,10 +723,16 @@ class Renderer:
         th = self.th
         cp = game.captcha
         n = len(cp.questions)
-        self.box(surf, r, title=f"IDENTITY SCAN  //  QUESTION {min(cp.index + 1, n)} OF {n}")
-        c = (r.left + 118, r.top + 92)
-        self._radar(surf, c, 58, now, cp)
-        self._bank_ladder(surf, cp, now, pygame.Rect(r.left + 22, r.top + 170, 192, r.height - 186))
+        rnd = f"ROUND {cp.round}  //  " if cp.round > 1 else ""
+        self.box(surf, r, title=f"IDENTITY SCAN  //  {rnd}QUESTION {min(cp.index + 1, n)} OF {n}"
+                                f"  //  {cp.score} OF {cp.need} VERIFIED")
+        c = (r.left + 118, r.top + 102)
+        lb = game.modules.get(game.scan_module)
+        self._radar(surf, c, 70, now, cp, lb.lamps if lb is not None else None)
+        ladder = pygame.Rect(r.left + 22, r.top + 194, 192, r.height - 208)
+        self._bank_ladder(surf, cp, now, ladder)
+        if not cp.can_bank:
+            self._bank_closed(surf, ladder)
         x0 = r.left + 250
         if cp.scanning:
             self._draw_clue(surf, cp, now, pygame.Rect(x0, r.top + 26, r.right - 24 - x0, r.height - 48))
@@ -749,6 +758,8 @@ class Renderer:
         prompt = "PRESS A BUTTON TO ANSWER"
         if cp.chain:
             prompt += f"  //  KEY = BANK {cp.chain}"
+        elif not cp.can_bank:
+            prompt += "  //  BANK CLOSED"
         self.t(surf, prompt, (x0, by), 18, th.dim, "bottomleft", glow=False)
 
     def _bank_ladder(self, surf, cp, now: float, area: pygame.Rect):
@@ -758,6 +769,7 @@ class Renderer:
         self.t(surf, "BANK", (area.left, area.top - 2), 13, th.dim, glow=False, face="timer")
         h = (area.height - 18) / BANK_MAX
         best = bank_clue(cp.chain)
+        closed = not cp.can_bank
         for k in range(1, BANK_MAX + 1):
             y = area.bottom - k * h
             rung = pygame.Rect(area.left, y + 2, area.width, h - 4)
@@ -768,11 +780,19 @@ class Renderer:
             else:
                 self.outline(surf, th.faint, rung, 1)
             col = th.bg if on else th.dim
-            self.t(surf, str(k), (rung.left + 10, rung.centery), 18, col, "midleft", glow=False)
-            if label is not None:
+            self.t(surf, str(k), (rung.left + 10, rung.centery), 18, th.faint if closed else col, "midleft",
+                   glow=False)
+            if label is not None and not closed:
                 buys = best == label and cp.chain > 0
                 self.t(surf, CLUE_NAMES[label], (rung.right - 8, rung.centery), 14,
                        col if not buys else th.bg, "midright", glow=False, face="timer")
+
+    def _bank_closed(self, surf, area: pygame.Rect):
+        th = self.th
+        self.fill(surf, th.panel, (area.left + 20, area.centery - 20, area.width - 40, 56))
+        self.t(surf, "BANK CLOSED", (area.centerx, area.centery), 22, th.alert, "center")
+        self.t(surf, "FIRST ROUND ONLY", (area.centerx, area.centery + 24), 13, th.dim, "center", glow=False,
+               face="timer")
 
     def _draw_clue(self, surf, cp, now: float, area: pygame.Rect):
         """A bought clue being aimed or run. Nothing about the result is shown here: the
@@ -809,26 +829,47 @@ class Renderer:
         self.t(surf, "TURN KEY TO SCAN", (area.left, by), 20, th.warn if self.blink(now, 1.2) else th.dim,
                "bottomleft")
 
-    def _radar(self, surf, c, rad, now: float, cp):
+    # Lightboard lamp colours on the radar: top row blue, middle rows amber, bottom row red.
+    RADAR_ROWS = [(70, 140, 255)] + [(255, 170, 40)] * 5 + [(255, 60, 45)]
+
+    def _radar(self, surf, c, rad, now: float, cp, lamps: int | None):
+        """A radar sweep over the Lightboard: its 56 lamps (empty circle = off), each one
+        refreshed only as the sweep passes over it, glowing brightest just after."""
         th = self.th
-        for k in (1.0, 0.7, 0.4):
+        for k in (1.0, 0.66):
             self.circle(surf, th.faint, c, rad * k, 1)
-        self.line(surf, th.faint, (c[0] - rad, c[1]), (c[0] + rad, c[1]), 1)
-        self.line(surf, th.faint, (c[0], c[1] - rad), (c[0], c[1] + rad), 1)
-        a = now * 2.2
-        for k in range(10):     # the sweep and its fading tail
-            aa = a - k * 0.05
-            self.line(surf, _mix(th.panel, th.fg, 1 - k / 10), c,
-                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2)
+        a = now * 2.2                                   # clockwise on screen (y grows down)
+        two_pi = 2 * math.pi
+        prev = self._radar_angle
+        swept = two_pi if prev is None or a < prev or a - prev >= two_pi else a - prev
+        self._radar_angle = a
+        cell = 13.2
+        for i in range(56):
+            col, row = i % 8, i // 8
+            p = (c[0] + (col - 3.5) * cell, c[1] + (row - 3) * cell)
+            ang = math.atan2(p[1] - c[1], p[0] - c[0])
+            if (ang - (prev or 0.0)) % two_pi <= swept:   # the sweep passed it: show its state now
+                self._radar_lamps[i] = (bool(lamps is not None and lamps >> i & 1), now)
+            on, t = self._radar_lamps.get(i, (False, now))
+            base = self.RADAR_ROWS[row]
+            if on:
+                glow = 0.55 + 0.45 * math.exp(-(now - t) * 1.2)
+                self.circle(surf, _mix(th.panel, base, glow), p, 4.6)
+            else:
+                self.circle(surf, _mix(th.panel, base, 0.45), p, 4.4, 1)
+        for k in range(14):     # the sweep and its fading tail
+            aa = a - k * 0.04
+            self.line(surf, _mix(th.panel, th.fg, (1 - k / 14) * 0.8), c,
+                      (c[0] + rad * math.cos(aa), c[1] + rad * math.sin(aa)), 2 if k == 0 else 1)
         n = len(cp.questions)
-        seg = 2 * math.pi / max(1, n)
-        ring = pygame.Rect(c[0] - rad - 9, c[1] - rad - 9, 2 * rad + 18, 2 * rad + 18)
+        seg = two_pi / max(1, n)
+        ring = pygame.Rect(c[0] - rad - 8, c[1] - rad - 8, 2 * rad + 16, 2 * rad + 16)
         for i in range(n):
             if i < len(cp.results):
-                col = th.fg if cp.results[i] else th.alert
+                colr = th.fg if cp.results[i] else th.alert
             else:
-                col = th.warn if i == cp.index else th.faint
-            self.arc(surf, col, ring, i * seg + 0.08, (i + 1) * seg - 0.08, 4)
+                colr = th.warn if i == cp.index else th.faint
+            self.arc(surf, colr, ring, i * seg + 0.05, (i + 1) * seg - 0.05, 4)
 
     def _captcha_list(self, surf, cp, q, area: pygame.Rect):
         """A text question: the answers as a list of lamps in the button colours."""
