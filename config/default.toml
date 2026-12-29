@@ -122,10 +122,14 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 [captcha]
 # Starts at the first turn of its spring-return key (after the password) and stays on.
 # Buttons select an answer; turning the key again confirms it.
-# Part 1: company-personalised questions answered with coloured buttons.
-# Wrong answers never fail; each correct answer reveals one piece of CAPTCHA's own target
-# pattern (PLACEHOLDER reveals: part 2 / the switchboard is still being designed).
-# The questions are the puzzle, so they are shown on screen; nothing else is.
+# Company-personalised questions answered with coloured buttons. Wrong answers never fail.
+# Each correct answer earns a LIGHTBOARD SCAN: a 2x2 cursor on a map of the Lightboard (the
+# buttons move it: RED left, GREEN right, BLUE up, YELLOW down; the key scans). The four
+# lamps of that square chase round clockwise twice on the real Lightboard, then all four
+# flash once per lamp in the square that's right, or stay dark for 5 s if none are.
+# The CAPTCHA (even after its last question) carries on once the scan has run. No scan if
+# the Lightboard is already solved or offline.
+# Optional per question: reveal = "TEXT" also shows that text under the radar.
 # Picture questions, like online CAPTCHAs, show a 2x2 grid of pictures, one per button
 # (top left RED, top right GREEN, bottom left BLUE, bottom right YELLOW):
 #   images = ["a.png", "b.png", "c.png", "d.png"]   one picture per tile, or
@@ -133,30 +137,28 @@ numpad_module   = "NUMPAD"        # board ID of the radio keypad (firmware/numpa
 # Pictures live in assets/images/captcha/ (any size: they're cropped to fit). The answer
 # is the button colour, e.g. answer = "BLUE".
 buttons = ["RED", "GREEN", "BLUE", "YELLOW"]
+lightboard_scan = true      # false: right answers don't earn a scan
+scan_timeout    = 10        # s to wait for the board to finish a scan before carrying on
 
 [[captcha.questions]]
 text    = "WHICH DEPARTMENT ORDERS THE MOST COFFEE?"
 options = ["FINANCE", "SALES", "IT", "HR"]
 answer  = "SALES"
-reveal  = "PATTERN A: 3"
 
 [[captcha.questions]]
 text    = "WHAT YEAR WAS THE COMPANY FOUNDED?"
 options = ["1998", "2004", "2011", "2016"]
 answer  = "2011"
-reveal  = "PATTERN B: 7"
 
 [[captcha.questions]]
 text    = "WHICH PICTURE HAS A COFFEE MUG?"
 images  = ["plant.png", "lamp.png", "mug.png", "clock.png"]   # PLACEHOLDER pictures
 answer  = "BLUE"
-reveal  = "PATTERN C: 1"
 
 [[captcha.questions]]
 text    = "WHICH SQUARE HAS THE SUN IN IT?"
 image   = "landscape.png"                                     # PLACEHOLDER picture
 answer  = "GREEN"
-reveal  = "PATTERN D: 6"
 
 [simon]
 # While Simon runs, every other puzzle is paused (boards disabled, typing/buttons ignored,

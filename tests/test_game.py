@@ -324,8 +324,101 @@ def test_captcha_flow(rig):
         rig.hw.button(right)
         rig.hw.turn_key()
         rig.tick(0.1)
+        assert g.captcha.scan == "pick"            # each right answer earns a Lightboard scan
+        rig.hw.turn_key()                          # scan the square under the cursor
+        rig.tick(0.1)
+        assert g.captcha.scan == "running"
+        rig.tick(8, step=0.25)                     # the board's chase + flashes, then PROBE_DONE
+        assert g.captcha.scan == ""
     assert g.modules["CAPTCHA"].state == ModState.SOLVED
-    assert len(g.captcha.revealed) == len(g.captcha.questions)
+    assert len(g.captcha.scans) == len(g.captcha.questions)
+
+
+def test_captcha_scan_cursor_probe_and_result(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "pick" and g.captcha.cursor == [3, 2]
+    for b in (0, 0, 0, 0, 2, 3, 3):                # RED left x4 (stops at the edge), BLUE up, YELLOW down x2
+        rig.hw.button(b)
+    rig.tick(0.1)
+    assert g.captcha.cursor == [0, 3]
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    lb = rig.bus.mods["LIGHTBOARD"]
+    assert "CMD:PROBE:0:3" in lb.sent
+    rig.hw.button(1)                               # buttons do nothing while it runs
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.cursor == [0, 3] and g.captcha.index == 1
+    rig.tick(8, step=0.25)
+    assert g.captcha.scans == [(0, 3, (0 * 3 + 3 * 5) % 5)]
+    assert any("scan A4" in e.text for e in g.events)
+    assert g.captcha.scan == "" and g.captcha.current is g.captcha.questions[1]
+
+
+def test_captcha_scan_skipped_when_lightboard_solved(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.bus.inject("LIGHTBOARD", "SOLVED")
+    rig.tick(0.1)
+    rig.hw.turn_key()
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "" and g.captcha.index == 1
+
+
+def test_captcha_last_answer_solves_after_its_scan(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    g.captcha.index = len(g.captcha.questions) - 1
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "pick" and g.modules["CAPTCHA"].state == ModState.ACTIVE
+    rig.hw.turn_key()
+    rig.tick(8, step=0.25)
+    assert g.modules["CAPTCHA"].state == ModState.SOLVED
+
+
+def test_captcha_scan_cut_by_simon_is_offered_again(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    rig.hw.turn_key()
+    rig.tick(0.5)
+    assert g.captcha.scan == "running"
+    g._pause_puzzles(True)                         # Simon starts: the board drops the scan
+    rig.tick(0.1)
+    assert g.captcha.scan == "pick" and g.captcha.scans == []
+
+
+def test_captcha_scan_times_out_without_the_board(rig):
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    rig.bus.mods["LIGHTBOARD"].handle = lambda m: []   # board swallows the PROBE
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    assert g.captcha.scan == "running"
+    rig.tick(11, step=0.5)
+    assert g.captcha.scan == "" and g.captcha.scans == [(3, 2, -1)]
 
 
 def test_strike_limit_loses():
@@ -969,3 +1062,19 @@ def test_captcha_picture_questions_answer_with_button_colours():
     for q in pics:
         for name in q.images or [q.image]:
             assert (ASSET_DIR / "images" / "captcha" / name).is_file(), name
+
+
+def test_captcha_pending_scan_survives_restore(rig):
+    import json
+    g = rig.to_running()
+    rig.solve_password()
+    rig.hw.turn_key()
+    q = g.captcha.current
+    rig.hw.button(q.options.index(q.answer))
+    rig.hw.turn_key()
+    rig.tick(0.1)
+    snap = json.loads(json.dumps(g.snapshot()))
+    r2 = Rig()
+    r2.tick(1.5)
+    assert r2.game.restore(snap)
+    assert r2.game.captcha.scan == "pick" and r2.game.captcha.index == 1

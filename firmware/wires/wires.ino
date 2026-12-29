@@ -81,6 +81,7 @@ void forwardEvents() {
         if (e.a) reportCutWires();
         qlink.setFault(e.a || !ioOk || !ruleOk);
         break;
+      default: break;
     }
   }
 }

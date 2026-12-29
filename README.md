@@ -113,10 +113,17 @@ python -m teamdefuse --sim --windowed --fast
      * The coloured buttons **select** an answer (boxed on screen; the last press counts).
        **Turning the key again confirms it.** A turn with nothing selected shows "SELECT AN
        ANSWER".
-     * Each correct answer reveals a piece of CAPTCHA's own pattern. It's separate from the
-       Lightboard.
+     * **Each correct answer earns a Lightboard scan.** The screen shows a map of the
+       Lightboard's 8×7 lamps (positions only, never their state) with a 2×2 cursor. The
+       buttons move it (red left, green right, blue up, yellow down); the key scans that
+       square. On the real Lightboard those four lamps chase round clockwise twice, like a
+       loading circle, then all four flash once for each of the four lamps that's right, or
+       stay dark for 5 s if none are. The next question comes once the scan has finished
+       (after the last one, the CAPTCHA is solved). The facilitator log shows each result.
+       No scan if the Lightboard is already solved; a scan cut short by Simon is offered
+       again afterwards. `captcha.lightboard_scan = false` turns it off.
      * On screen it's an **identity scan**: a radar on the left with one ring segment per
-       question (done / current / to come), and the decrypted pieces under it.
+       question (done / current / to come).
      * **Picture questions** look like online CAPTCHAs: a "SELECT THE TILE" bar and a 2x2
        grid of pictures, one per button (top left red, top right green, bottom left blue,
        bottom right yellow). The picked tile shrinks and gets a tick. Use

@@ -255,6 +255,15 @@ class CaptchaPuzzle:
     revealed: list[str] = field(default_factory=list)
     wrong: int = 0
     selected: int | None = None     # answer picked with a button, confirmed by turning the key
+    # Lightboard scan, earned by each correct answer: a 2x2 cursor over the 8x7 lamp grid
+    # (positions 0..6 x 0..5, the square's top left lamp). "" | "pick" | "running".
+    scan: str = ""
+    cursor: list[int] = field(default_factory=lambda: [3, 2])
+    scans: list[tuple[int, int, int]] = field(default_factory=list)   # (x, y, correct; -1 unknown)
+
+    SCAN_COLS, SCAN_ROWS = 7, 6
+    # Button -> cursor move, in button order RED GREEN BLUE YELLOW
+    MOVES = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
     @classmethod
     def from_config(cls, cfg) -> "CaptchaPuzzle":
@@ -277,6 +286,26 @@ class CaptchaPuzzle:
     @property
     def current(self) -> CaptchaQuestion | None:
         return None if self.solved else self.questions[self.index]
+
+    @property
+    def scanning(self) -> bool:
+        return bool(self.scan)
+
+    def move(self, button: int) -> bool:
+        """Move the scan cursor (only while picking). Returns True if it moved."""
+        if self.scan != "pick" or not (0 <= button < len(self.MOVES)):
+            return False
+        dx, dy = self.MOVES[button]
+        x = min(max(self.cursor[0] + dx, 0), self.SCAN_COLS - 1)
+        y = min(max(self.cursor[1] + dy, 0), self.SCAN_ROWS - 1)
+        moved = [x, y] != self.cursor
+        self.cursor = [x, y]
+        return moved
+
+    def scan_done(self, correct: int = -1) -> None:
+        if self.scan == "running":
+            self.scans.append((self.cursor[0], self.cursor[1], correct))
+        self.scan = ""
 
     def select(self, button: int) -> bool:
         q = self.current
@@ -306,6 +335,7 @@ class CaptchaPuzzle:
 
     def force_solve(self) -> None:
         self.selected = None
+        self.scan = ""
         while not self.solved:
             q = self.questions[self.index]
             if q.reveal:

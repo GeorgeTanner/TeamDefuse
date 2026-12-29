@@ -13,7 +13,7 @@ inline uint64_t lowMask(uint8_t n) { return n >= 64 ? ~0ULL : (1ULL << n) - 1; }
 // ------------------------------------------------------------------------------ events
 // Puzzle logic never talks to the serial link directly: it queues events and the sketch
 // forwards them (PROG / STRIKE / SOLVED / EVT / STATE:FAULT).
-enum class Ev : uint8_t { Progress, Strike, Solved, Cut, Fault };
+enum class Ev : uint8_t { Progress, Strike, Solved, Cut, Fault, Probe, ProbeDone };
 
 enum StrikeReason : int16_t { WrongButton = 1, WrongWire = 2, WrongOrder = 3 };
 

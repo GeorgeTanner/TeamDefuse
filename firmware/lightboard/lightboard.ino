@@ -7,7 +7,8 @@
 //
 // From the Uno Q: ARM (pick puzzle by DIFF) -> ENABLE (lamps on, play) -> CMD:EJECT after SOLVED
 //                 CMD:SEG:<text> (show steady), CMD:SEGBLINK:<text> (blink), CMD:SEG: (blank)
-// Reports:        PROG:<lamps correct>:56, SOLVED
+//                 CMD:PROBE:<x>:<y> (CAPTCHA clue: scan the 2x2 square with top left lamp x, y)
+// Reports:        PROG:<lamps correct>:56, SOLVED, EVT:PROBE:<n correct>, EVT:PROBE_DONE
 // Bench commands: ARM, ENABLE, CMD:TEST (lamp chase), CMD:EJECT, CMD:SOLVE,
 //   CMD:SEGTEST (each display digit in turn, to check SEG_DIGIT_MAP),
 //   CMD:DEBUG:1 (LOG:TOGGLE:<t>:<0|1> on every flip, LOG:SEG:<text> on every display change)
@@ -63,6 +64,12 @@ struct Handler : LinkHandler {
     uint32_t now = millis();
     if (!strcmp(name, "EJECT")) ejector.fire(now, EJECT_PULSE_MS);
     else if (!strcmp(name, "SOLVE")) board.forceSolve(now);
+    else if (!strcmp(name, "PROBE")) {          // CAPTCHA clue: arg "<x>:<y>"
+      int x = -1, y = -1;
+      if (sscanf(arg, "%d:%d", &x, &y) == 2 && x >= 0 && y >= 0 &&
+          board.probe((uint8_t)x, (uint8_t)y, now) < 0)
+        qlink.event("PROBE_DONE");              // can't run now: don't leave the Q waiting
+    }
     else if (!strcmp(name, "TEST")) testUntil = now + 56 * 120;
     else if (!strcmp(name, "DEBUG")) debug = atoi(arg) != 0;
     else if (!strcmp(name, "SEG") || !strcmp(name, "SEGBLINK")) {
@@ -100,6 +107,8 @@ void forwardEvents() {
   while (board.events().pop(e)) {
     if (e.type == Ev::Progress) qlink.progress(e.a, e.b);
     else if (e.type == Ev::Solved) qlink.solved();
+    else if (e.type == Ev::Probe) qlink.event("PROBE", e.a);
+    else if (e.type == Ev::ProbeDone) qlink.event("PROBE_DONE");
   }
 }
 

@@ -84,6 +84,7 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
 | `CMD:SEG:12345` | shows text on the Lightboard 7-seg (`CMD:SEG:` blanks it, `CMD:SEGBLINK:Err` blinks) |
 | `CMD:SEGTEST` | lights each 7-seg digit in turn, left to right: use this to fix `SEG_DIGIT_MAP` |
 | `CMD:SOLVE` | forces the solved state |
+| `CMD:PROBE:3:2` | Lightboard: scans the 2×2 square whose top left lamp is column 3, row 2 (0-based), like a CAPTCHA reward |
 
 **Status LED:**
 * **Slow blink:** OK.
@@ -132,6 +133,13 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   puzzle.
 * **Paused by Simon:** the Uno Q sends `DISABLE`; lamps go dark and any flips made while
   paused are ignored, so the board resumes exactly where it was on `ENABLE`.
+* **Scan (CAPTCHA reward):** `CMD:PROBE:<x>:<y>` from the Q picks the 2×2 square whose top
+  left lamp is (x, y), x 0–6, y 0–5. Its four lamps chase clockwise (top left, top right,
+  bottom right, bottom left) for two turns, go dark for 0.5 s, then all four flash once per
+  lamp in the square that matches the target, or stay dark for 5 s if none do. The rest of
+  the board shows as normal. It reports `EVT:PROBE:<n>` at the start and `EVT:PROBE_DONE` at
+  the end (also when `DISABLE` or solving cuts it short; straight away if it can't run).
+  Timings: `PROBE_*` in `LightboardLogic.h`.
 * **Reports:** `PROG:<lamps correct>:56`, at most every 300 ms. This feeds the hint clock
   and the facilitator console only; players never see it.
 * **Solved:** all lamps flash for 3 s, then stay lit. The Q then sends `CMD:EJECT`.

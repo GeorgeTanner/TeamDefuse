@@ -27,6 +27,11 @@ from .puzzles import CaptchaPuzzle, CodeEntry
 log = logging.getLogger("game")
 
 
+
+def square_name(x: int, y: int) -> str:
+    """A Lightboard 2x2 square by its top left lamp: columns A-H, rows 1-7 (e.g. D3)."""
+    return f"{chr(ord('A') + x)}{y + 1}"
+
 class Phase(str, Enum):
     BOOT = "BOOT"
     STANDBY = "STANDBY"
@@ -185,6 +190,8 @@ class Game:
         self.captcha_available = False      # password solved: the key can now start the CAPTCHA
         self.focus = "RADIO"                # which console has the screen when both are live
         self.captcha = CaptchaPuzzle.from_config(self.cfg)
+        self.scan_until: float | None = None     # game time a running Lightboard scan gives up
+        self._scan_result = -1                   # EVT:PROBE:<n> of the running scan
         self.simon = SimonState.WAITING
         self.simon_mode = ""
         self.simon_runs = 0
@@ -305,6 +312,9 @@ class Game:
         self._sync_music()
 
     def _tick_game(self) -> None:
+        if self.captcha.scan == "running" and self.scan_until is not None and self.t >= self.scan_until:
+            log.warning("Lightboard scan: no PROBE_DONE from the board, carrying on")
+            self._scan_finished()
         # Instability rises with time
         tier = sum(1 for x in self.tiers if self.t >= x)
         if tier > self.tier:
@@ -646,6 +656,9 @@ class Game:
         """Simon freezes every other puzzle: boards are disabled, typing and CAPTCHA buttons
         are ignored, hints stay silent. The countdown keeps running. On resume, hint clocks
         are shifted so Simon time doesn't count as 'stuck'."""
+        if pause and self.captcha.scan == "running":
+            self.captcha.scan = "pick"          # the board drops the scan on DISABLE: offer it again
+            self.scan_until = None
         for m in self.modules.values():
             if m.name == "SIMON" or m.state != ModState.ACTIVE:
                 continue
@@ -767,6 +780,19 @@ class Game:
                 self._lose("Wrong wire severed")
             else:
                 self._strike(m.name, msg.arg(0))
+        elif k == "EVT" and m.name == self.scan_module and msg.arg(0) in ("PROBE", "PROBE_DONE"):
+            if self.captcha.scan != "running":
+                return                            # a scan cut short by Simon, already re-offered
+            if msg.arg(0) == "PROBE":
+                try:
+                    n = int(msg.arg(1))
+                except ValueError:
+                    n = -1
+                self._scan_result = n
+                x, y = self.captcha.cursor
+                self._log(f"Lightboard scan {square_name(x, y)}: {n} of 4 lamps correct")
+            else:
+                self._scan_finished()
         elif k == "EVT":
             self.ann.sfx(f"evt_{msg.arg(0).lower()}")
 
@@ -801,10 +827,50 @@ class Game:
         return self.phase in IN_GAME and not self.inputs_frozen and \
             self.modules["CAPTCHA"].state == ModState.ACTIVE
 
+    @property
+    def scan_module(self) -> str:
+        return str(self.cfg.get_path("captcha.scan_module", "LIGHTBOARD") or "").upper()
+
+    def _scan_possible(self) -> bool:
+        """A correct answer earns a Lightboard scan, if the Lightboard is still being played."""
+        m = self.modules.get(self.scan_module)
+        return bool(self.cfg.get_path("captcha.lightboard_scan", True)) and m is not None and \
+            not m.local and m.state == ModState.ACTIVE and m.online
+
+    def _scan_finished(self) -> None:
+        self.captcha.scan_done(self._scan_result)
+        self._scan_result = -1
+        self.scan_until = None
+        self._emit("captcha_scan", done=True)
+        if self.captcha.solved:
+            self._module_solved("CAPTCHA")
+
+    def _scan_fire(self) -> None:
+        """The key turned while picking: scan the square under the cursor."""
+        x, y = self.captcha.cursor
+        if not self._scan_possible():
+            # The Lightboard was solved (or dropped out) since: nothing left to scan.
+            self._flash("LIGHTBOARD STABLE // SCAN SKIPPED", "info", 2.0)
+            self.captcha.scan = ""
+            self._scan_finished()
+            return
+        self.captcha.scan = "running"
+        self._scan_result = -1
+        self.scan_until = self.t + float(self.cfg.get_path("captcha.scan_timeout", 10.0))
+        self._send(self.scan_module, protocol.cmd("PROBE", x, y))
+        self.ann.sfx("key")
+        self._log(f"Lightboard scan of square {square_name(x, y)}")
+        self._emit("captcha_scan", x=x, y=y)
+
     def captcha_select(self, button: int) -> None:
         if not self._captcha_live():
             return
         self.history_open = False
+        if self.captcha.scanning:
+            self.focus = "CAPTCHA"
+            if self.captcha.move(button):
+                self.ann.sfx("blip")
+            return
         if self.captcha.select(button):
             self.focus = "CAPTCHA"
             self.ann.sfx("blip")
@@ -815,6 +881,11 @@ class Game:
         if not self._captcha_live():
             return
         self.focus = "CAPTCHA"
+        if self.captcha.scan == "pick":
+            self._scan_fire()
+            return
+        if self.captcha.scan == "running":
+            return
         button = self.captcha.selected
         if button is None:
             self.ann.sfx("key")
@@ -837,7 +908,14 @@ class Game:
             m.last_progress = self.t
             self._emit("captcha", result="correct",
                        reveal=self.captcha.revealed[-1] if self.captcha.revealed else "", **answer)
-            if res == "solved":
+            if self._scan_possible():
+                # Reward: one Lightboard scan. The CAPTCHA (even the last question) carries
+                # on once the scan has run.
+                self.captcha.scan = "pick"
+                self.ann.sfx("progress")
+                self._flash("VERIFIED // LIGHTBOARD SCAN UNLOCKED", "ok", 1.8)
+                self._say("captcha_correct", "low")
+            elif res == "solved":
                 self._module_solved("CAPTCHA")
             else:
                 self.ann.sfx("progress")
@@ -1081,6 +1159,7 @@ class Game:
             self.password.force_solve()
         if name == "CAPTCHA":
             self.captcha.force_solve()
+            self.scan_until = None
         if name == "RADIO":
             self.radio.force_solve()
         self._module_solved(name, forced=True)
@@ -1133,6 +1212,8 @@ class Game:
             "phase": self.phase.value, "t": self.t, "penalty": self.penalty, "strikes": self.strikes,
             "modules": {n: {"state": m.state.value, "hints": m.hints_given} for n, m in self.modules.items()},
             "captcha_index": self.captcha.index,
+            "captcha_scan": bool(self.captcha.scan),
+            "captcha_scans": self.captcha.scans,
             "password_log": self.password_log[-200:],
             "secrets_used": sorted(self.password.secrets_used),
             "clue_armed": self.password.clue_armed,
@@ -1183,6 +1264,9 @@ class Game:
                 if q and q.reveal:
                     self.captcha.revealed.append(q.reveal)
                 self.captcha.index += 1
+        self.captcha.scans = [tuple(int(v) for v in s) for s in snap.get("captcha_scans", [])]
+        if snap.get("captcha_scan"):
+            self.captcha.scan = "pick"          # an earned scan that hadn't run yet
         if self.modules["PASSWORD"].state == ModState.SOLVED:
             self.password.force_solve()
             self.captcha_available = True

@@ -720,6 +720,9 @@ class Renderer:
         q = cp.current
         n = len(cp.questions)
         self.box(surf, r, title=f"IDENTITY SCAN  //  STAGE {min(cp.index + 1, n)} OF {n}")
+        if cp.scanning:
+            self._draw_scan(surf, cp, now, r)
+            return
         if q is None:
             return
         pics = q.pictures
@@ -745,6 +748,71 @@ class Renderer:
                    th.warn if self.blink(now, 1.2) else th.dim, "bottomleft")
         else:
             self.t(surf, "AWAITING INPUT  //  PRESS A BUTTON", (x0, by), 18, th.dim, "bottomleft", glow=False)
+
+    def _draw_scan(self, surf, cp, now: float, r: pygame.Rect):
+        """The reward for a right answer: a map of the Lightboard's 8x7 lamps (positions only,
+        never their state) with a 2x2 cursor. The buttons move it, the key scans that square;
+        the Lightboard itself then shows how many of its four lamps are right."""
+        th = self.th
+        n = len(cp.questions)
+        c = (r.left + 120, r.top + 150)
+        self._radar(surf, c, 88, now, n, cp.index)
+        self.t(surf, "SUBJECT", (c[0], c[1] + 106), 14, th.dim, "midtop", glow=False)
+        self.t(surf, "VERIFIED", (c[0], c[1] + 122), 20, th.fg, "midtop")
+        running = cp.scan == "running"
+        x0 = r.left + 250
+        self.t(surf, "LIGHTBOARD SCAN", (x0, r.top + 26), 26, th.hi)
+        self.t(surf, "ONE SQUARE OF FOUR LAMPS", (x0, r.top + 56), 14, th.dim, glow=False, face="timer")
+        cell = 27
+        grid = pygame.Rect(x0 + 18, r.top + 92, 8 * cell, 7 * cell)
+        for col in range(8):
+            self.t(surf, chr(ord("A") + col), (grid.left + col * cell + cell / 2, grid.top - 4), 13, th.dim,
+                   "midbottom", glow=False)
+        for row in range(7):
+            self.t(surf, str(row + 1), (grid.left - 6, grid.top + row * cell + cell / 2), 13, th.dim,
+                   "midright", glow=False)
+        for sx, sy, _n in cp.scans:                  # squares scanned before (no result shown)
+            self.outline(surf, th.faint, (grid.left + sx * cell + 2, grid.top + sy * cell + 2,
+                                          2 * cell - 4, 2 * cell - 4), 1)
+        cx, cy = cp.cursor
+        # While the board runs the scan, the screen chases round the same four lamps.
+        chase = [(0, 0), (1, 0), (1, 1), (0, 1)][int(now / 0.15) % 4] if running else None
+        for row in range(7):
+            for col in range(8):
+                p = (grid.left + col * cell + cell / 2, grid.top + row * cell + cell / 2)
+                inside = cx <= col <= cx + 1 and cy <= row <= cy + 1
+                if chase is not None and inside and (col - cx, row - cy) == chase:
+                    self.circle(surf, th.warn, p, 8)
+                else:
+                    self.circle(surf, th.dim if inside else th.faint, p, 7 if inside else 6, 0 if inside else 1)
+        sq = pygame.Rect(grid.left + cx * cell, grid.top + cy * cell, 2 * cell, 2 * cell)
+        if running or self.blink(now, 0.9):
+            self.outline(surf, th.warn, sq, 2)
+        name = f"{chr(ord('A') + cx)}{cy + 1}"
+        below = cy < 5                               # the square's name, under it (or above at the bottom)
+        self.t(surf, name, (sq.centerx, sq.bottom + 3 if below else sq.top - 3), 13, th.warn,
+               "midtop" if below else "midbottom", glow=False, face="timer")
+        # Legend: which button moves the cursor where
+        lx, ly = grid.right + 26, grid.top + 6
+        self.t(surf, "MOVE", (lx, ly - 4), 13, th.dim, glow=False, face="timer")
+        dirs = ((-1, 0), (1, 0), (0, -1), (0, 1))
+        for i, (dx, dy) in enumerate(dirs):
+            name_b = cp.buttons[i] if i < len(cp.buttons) else "?"
+            col = BUTTON_COLOURS.get(name_b.upper(), th.fg)
+            y = ly + 24 + i * 30
+            self.circle(surf, col if not running else _mix(th.panel, col, 0.4), (lx + 10, y), 9)
+            ax, ay = lx + 40, y                       # arrow
+            tip = (ax + dx * 9, ay + dy * 9)
+            base = ((ax - dx * 6 - dy * 7, ay - dy * 6 - dx * 7), (ax - dx * 6 + dy * 7, ay - dy * 6 + dx * 7))
+            self.polygon(surf, th.fg if not running else th.faint, (tip, *base))
+        self.t(surf, "KEY = SCAN", (lx, ly + 24 + 4 * 30 - 10), 13, th.dim, glow=False, face="timer")
+        by = r.bottom - 22
+        if running:
+            self.t(surf, f"SCANNING {name}  //  WATCH THE LIGHTBOARD", (x0, by), 18,
+                   th.warn if self.blink(now, 0.6) else th.dim, "bottomleft")
+        else:
+            self.t(surf, f"TURN KEY TO SCAN {name}", (x0, by), 18, th.warn if self.blink(now, 1.2) else th.dim,
+                   "bottomleft")
 
     def _radar(self, surf, c, rad, now: float, n: int, index: int):
         th = self.th

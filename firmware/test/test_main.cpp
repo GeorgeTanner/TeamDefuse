@@ -43,6 +43,8 @@ static std::vector<std::string> drain(Q& q) {
       case Ev::Solved: std::snprintf(buf, sizeof buf, "SOLVED"); break;
       case Ev::Cut: std::snprintf(buf, sizeof buf, "CUT:%d", e.a); break;
       case Ev::Fault: std::snprintf(buf, sizeof buf, "FAULT:%d", e.a); break;
+      case Ev::Probe: std::snprintf(buf, sizeof buf, "PROBE:%d", e.a); break;
+      case Ev::ProbeDone: std::snprintf(buf, sizeof buf, "PROBE_DONE"); break;
     }
     out.push_back(buf);
   }
@@ -402,6 +404,57 @@ TEST(test_lightboard_progress_is_throttled) {
   CHECK(lb.events().size() == 1);
 }
 
+TEST(test_lightboard_probe_counts_and_animates) {
+  typedef LightboardLogic L;
+  L lb;
+  // Target all off; the solution is toggle (2,1), so lamps (2,1) (3,1) (2,2) (3,2) start lit
+  // (wrong) and every other lamp is right.
+  lb.setPuzzle(L::toggle(2, 1), 0);
+  lb.arm();
+  lb.enable(0, 0);
+  lb.update(0, 500);           // first progress report
+  drain(lb.events());
+  uint64_t board = lb.current();
+  CHECK(lb.probe(7, 0, 100) == -1 && lb.probe(0, 6, 100) == -1);   // off the grid
+  CHECK(!lb.probing());
+  // Square (1,1) = lamps (1,1) (2,1) (1,2) (2,2): two of them right
+  uint32_t t0 = 1000;
+  CHECK(lb.probe(1, 1, t0) == 2);
+  CHECK(drain(lb.events()) == std::vector<std::string>{"PROBE:2"});
+  uint64_t sq = L::square(1, 1), rest = board & ~sq;
+  // Clockwise chase: TL, TR, BR, BL, twice; the rest of the board is untouched
+  CHECK(lb.lamps(t0) == (rest | L::lamp(1, 1)));
+  CHECK(lb.lamps(t0 + 150) == (rest | L::lamp(2, 1)));
+  CHECK(lb.lamps(t0 + 300) == (rest | L::lamp(2, 2)));
+  CHECK(lb.lamps(t0 + 450) == (rest | L::lamp(1, 2)));
+  CHECK(lb.lamps(t0 + 600 + 450) == (rest | L::lamp(1, 2)));     // second turn
+  CHECK(lb.lamps(t0 + 1250) == rest);                             // gap: square dark
+  // Then two flashes of all four
+  CHECK(lb.lamps(t0 + 1700) == (rest | sq) && lb.lamps(t0 + 2100) == rest);
+  CHECK(lb.lamps(t0 + 2400) == (rest | sq) && lb.lamps(t0 + 2800) == rest);
+  lb.update(0, t0 + 3000);
+  CHECK(lb.probing() && lb.events().size() == 0);
+  lb.update(0, t0 + L::probeDuration(2));
+  CHECK(!lb.probing() && drain(lb.events()) == std::vector<std::string>{"PROBE_DONE"});
+  CHECK(lb.lamps(t0 + 4000) == board);
+
+  // None right: chase, then dark for 5 s
+  t0 = 10000;
+  CHECK(lb.probe(2, 1, t0) == 0);
+  CHECK(lb.lamps(t0 + 1300) == (board & ~L::square(2, 1)));
+  CHECK(lb.lamps(t0 + 6000) == (board & ~L::square(2, 1)));
+  CHECK(L::probeDuration(0) == 1200 + 500 + 5000);
+  lb.update(0, t0 + L::probeDuration(0) - 1);
+  CHECK(lb.probing());
+  lb.update(0, t0 + L::probeDuration(0));
+  CHECK(!lb.probing());
+  CHECK(lb.probe(5, 4, t0 + 9000) == 4);                          // all four right
+  drain(lb.events());
+  lb.disable();                                                   // Simon cuts it short
+  CHECK(!lb.probing() && has(drain(lb.events()), "PROBE_DONE"));
+  CHECK(lb.probe(5, 4, t0 + 9100) == -1);                         // paused: can't probe
+}
+
 // =============================================================================== wires
 TEST(test_wires_unordered) {
   WiresLogic w;
@@ -577,6 +630,7 @@ int main() {
   RUN(test_lightboard_switches_moved_before_enable_dont_count);
   RUN(test_lightboard_flips_during_pause_are_ignored);
   RUN(test_lightboard_progress_is_throttled);
+  RUN(test_lightboard_probe_counts_and_animates);
   RUN(test_wires_unordered);
   RUN(test_wires_ordered_strike_but_still_solvable);
   RUN(test_wires_fault_when_not_reset_and_early_cuts);

@@ -34,6 +34,22 @@ def seg_patterns(text: str, digits: int = 6) -> list[int]:
     return [0] * (digits - len(pats)) + pats
 
 
+def probe_seconds(n: int) -> float:
+    """How long the Lightboard's scan of a 2x2 square runs (LightboardLogic::probeDuration)."""
+    return 1.2 + 0.5 + (n * 0.7 if n > 0 else 5.0)
+
+
+def probe_lamps(n: int, t: float) -> list[bool]:
+    """The scanned square's lamps (TL, TR, BL, BR) t seconds into a scan, like the firmware:
+    a clockwise chase for two turns, a gap, then n flashes of all four (or dark)."""
+    if t < 1.2:
+        on = [(0, 0), (0, 1), (1, 1), (1, 0)][int(t / 0.15) % 4]     # TL TR BR BL as (row, col)
+        return [(r, c) == on for r in (0, 1) for c in (0, 1)]
+    f = t - 1.7
+    lit = n > 0 and f >= 0 and int(f / 0.7) < n and f % 0.7 < 0.35
+    return [lit] * 4
+
+
 class SimModule:
     def __init__(self, name: str, connect_at: float) -> None:
         self.name = name
@@ -44,6 +60,9 @@ class SimModule:
         self.state = "IDLE"
         self.sent: list[str] = []          # every command received, for tests
         self.seg = ("", False)             # seven-segment display (LIGHTBOARD): text, blinking
+        self.later: list[tuple[float, str]] = []   # replies due later: (bus time, line)
+        self.now = 0.0
+        self.probe: tuple[int, int, int, float] | None = None   # LIGHTBOARD scan: x, y, n, started
 
     def handle(self, m: Message) -> list[str]:
         self.sent.append(str(m))
@@ -58,9 +77,24 @@ class SimModule:
             self.enabled = False
             if self.state != "SOLVED":
                 self.state = "ARMED"
+            if self.probe:                     # like the board: DISABLE ends a scan
+                self.probe, self.later = None, []
+                return [f"STATE:{self.state}", "EVT:PROBE_DONE"]
         elif k == "CMD" and m.arg(0) in ("SEG", "SEGBLINK"):
             self.seg = (m.arg(1), m.arg(0) == "SEGBLINK")
             return []
+        elif k == "CMD" and m.arg(0) == "PROBE":
+            # No lamp grid in the simulator: a made-up count, and the real board's timing
+            try:
+                x, y = int(m.arg(1)), int(m.arg(2))
+            except ValueError:
+                return []
+            if not self.enabled or self.state == "SOLVED":
+                return ["EVT:PROBE_DONE"]
+            n = (x * 3 + y * 5) % 5
+            self.probe = (x, y, n, self.now)
+            self.later.append((self.now + probe_seconds(n), "EVT:PROBE_DONE"))
+            return [f"EVT:PROBE:{n}"]
         elif k == "CMD" and m.arg(0) == "SOLVE":
             self.state = "SOLVED"
         else:
@@ -84,6 +118,15 @@ class SimBus(ModuleBus):
         if self._t0 is None:
             self._t0 = now
         for sm in self.mods.values():
+            sm.now = now
+            due = [ln for t, ln in sm.later if t <= now]
+            if due:
+                sm.later = [(t, ln) for t, ln in sm.later if t > now]
+                if any(ln == "EVT:PROBE_DONE" for ln in due):
+                    sm.probe = None
+                if sm.online:
+                    for ln in due:
+                        self._rx(sm.name, ln)
             if not sm.online and not sm.forced_offline and now - self._t0 >= sm.connect_at:
                 sm.online = True
                 self.events.put(BusEvent("connected", sm.name))
