@@ -78,7 +78,7 @@ python -m teamdefuse --sim --windowed --fast
    * **Secret words** (`password.secrets`, typed exactly in lower case) aren't counted as
      attempts. The screen shows "ANALYSIS PRIMED", and one character of the **next** entry
      is checked: the Nth word in the list checks character N. It's filled green if right,
-     slashed through if wrong (capitals count). While wrong, another random character is checked, up
+     faded out if wrong (capitals count). While wrong, another random character is checked, up
      to 3 (`password.clue_max`): each is revealed in turn (`clue_step`), with the wrong ones
      blinking once. It stays up for `password.clue_seconds` or until typing, and the marks stay
      on that entry in the password history. Each word works **once** a game ("ALREADY

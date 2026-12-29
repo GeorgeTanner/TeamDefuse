@@ -69,7 +69,7 @@ class Renderer:
         self._qr_tried = False
         self._qr_cache: dict = {}
         self.qr_style = str(cfg.get_path("display.qr_style", "dots"))
-        self.wrong_style = str(cfg.get_path("password.wrong_style", "slash"))
+        self.wrong_style = str(cfg.get_path("password.wrong_style", "ghost"))
         self._typed = 0           # characters typed on the intro screen (typing sound)
         self._chars = 0
 
@@ -527,21 +527,23 @@ class Renderer:
 
     def draw_marked(self, surf, text: str, pos, size: int, colour, checks, anchor: str = "midleft",
                     face: str = "entry", blink_off=frozenset()):
-        """text drawn like self.t, plus each (index, correct) in checks: that character is
-        spaced out from its neighbours and outlined, filled green when right, filled and crossed
-        out when wrong (unless in blink_off: outline only, for blinking). An index
-        past the end of the text gets an empty outlined box where that character would go."""
+        """text drawn like self.t, plus each (index, correct) in checks: a right one is spaced
+        out from its neighbours and filled green; a wrong one is drawn in password.wrong_style
+        ("ghost": just faded, in place, no box). blink_off: drawn plain for that blink frame.
+        An index past the end of the text gets a placeholder where that character would go."""
         if not checks:
             self.t(surf, text, pos, size, colour, anchor, face=face)
             return
         th = self.th
         marks = {i: ok for i, ok in checks}
+        ghost = self._wrong_style() == "ghost"
+        boxed = {i for i, ok in marks.items() if ok or not ghost}   # spaced out and boxed
         cell = th.width("M", size, face)                 # monospace
         pad = max(3, size // 10)                         # letter to outline
         gap = max(3, size // 8)                          # outline to the next letter
         n = max(len(text), max(marks) + 1)
         width = sum(th.width(c, size, face) for c in text) + cell * (n - len(text)) \
-            + len(marks) * 2 * (pad + gap)
+            + len(boxed) * 2 * (pad + gap)
         img = th.text(text or " ", size, colour, True, face)
         whole = self.L(img.get_rect(**{anchor: self.pt(pos)}))
         o = max(1, round(th.scale * 0.6)) / th.scale if th.glow > 0 else 0
@@ -568,9 +570,15 @@ class Renderer:
                 x += cw
                 continue
             flush(); run = ""
+            lit = i not in blink_off
+            if i not in boxed:                           # ghost: faded in place
+                faded = lit
+                self.t(surf, ch or "_", (x - o, top - o), size, th.dim if faded else colour, "topleft",
+                       glow=not faded, face=face)
+                x += cw
+                continue
             x += gap
             box = pygame.Rect(round(x), round(top), round(cw + 2 * pad), round(h))
-            lit = i not in blink_off
             if marks[i]:
                 self._mark_right(surf, box, ch, x + pad, top, o, size, colour, face, lit)
             else:
@@ -578,7 +586,10 @@ class Renderer:
             x += cw + 2 * pad + gap
         flush()
 
-    WRONG_STYLES = ("slash", "ghost", "cross", "strike")
+    WRONG_STYLES = ("ghost", "slash", "cross", "strike")
+
+    def _wrong_style(self) -> str:
+        return self.wrong_style if self.wrong_style in self.WRONG_STYLES else "ghost"
 
     def _mark_right(self, surf, box, ch, x, top, o, size, colour, face, lit):
         """Right: green fill, dark letter."""
@@ -592,14 +603,14 @@ class Renderer:
         self.outline(surf, th.hi, box, 2)
 
     def _mark_wrong(self, surf, box, ch, x, top, o, size, colour, face, lit):
-        """Wrong, no fill (password.wrong_style): "cross" an X over the letter, "slash" one
-        diagonal, "strike" a line through the middle, "ghost" letter faded in a dim box.
+        """Wrong, boxed styles (password.wrong_style; "ghost" is drawn in draw_marked): "cross"
+        an X over the letter, "slash" one diagonal, "strike" a line through the middle.
         Unlit (blinking): just the outlined letter."""
         th = self.th
-        style = self.wrong_style if self.wrong_style in self.WRONG_STYLES else "slash"
+        style = self._wrong_style()
         lw = max(1.0, size / 24)
         inset = 3
-        faded = lit and style in ("slash", "strike", "ghost")
+        faded = lit and style in ("slash", "strike")
         if ch:
             self.t(surf, ch, (x - o, top - o), size, th.dim if faded else colour, "topleft",
                    glow=not faded, face=face)
@@ -610,7 +621,7 @@ class Renderer:
             self.line(surf, th.hi, (box.right - inset, box.top + inset), (box.left + inset, box.bottom - inset), lw)
         elif lit and style == "strike":
             self.line(surf, th.hi, (box.left + inset, box.centery), (box.right - inset, box.centery), lw)
-        self.outline(surf, th.dim if (lit and style == "ghost") else th.hi, box, 2)
+        self.outline(surf, th.hi, box, 2)
 
     QR_MODULE = 4           # layout px per QR module (about 4 cm across on the 14" monitor)
     QR_STYLES = ("panel", "framed", "inverse", "led", "dots")
