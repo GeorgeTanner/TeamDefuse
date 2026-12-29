@@ -19,15 +19,15 @@
 //
 // CAPTCHA clues (the Q banks answers and sends these; the clue is only ever shown here):
 //  * Cursor (CMD:CURSOR:<x>:<y>:<size>, size 2 or 3, 0 = off): when it first appears, a
-//    loading-circle sweep goes round the whole board twice; then the board goes dark except
+//    ripple of rings spreads out across the whole board; then the board goes dark except
 //    the size x size square with top left lamp (x, y), which blinks while the players aim.
 //    Moving it restarts the blink so it shows straight away.
 //  * Probe (CMD:PROBE:<x>:<y>:<size>): that square runs a "scan": its outer lamps chase
 //    clockwise like a loading circle for two turns, then the whole square flashes once per
 //    lamp in it that matches the target (counted when the probe starts), or stays dark for
 //    5 s if none do.
-//  * Faults (CMD:FAULTS): the whole board lights, a loading-circle sweep goes round it
-//    twice, then only (up to) four wrong lamps, picked at random, blink.
+//  * Faults (CMD:FAULTS): the whole board lights, then the ripple, then only (up to) four
+//    wrong lamps, picked at random, blink.
 // The rest of the board stays dark from aiming until a probe ends. Each reports
 // EVT:PROBE:<n> at the start (n = lamps right, or wrong lamps shown) and EVT:PROBE_DONE at
 // the end (also when DISABLE or solving cuts it short).
@@ -49,8 +49,10 @@ class LightboardLogic {
   static const uint16_t PROBE_FLASH_ON_MS = 350, PROBE_FLASH_OFF_MS = 350;
   static const uint16_t PROBE_NONE_MS = 5000;    // none correct: dark this long
   static const uint16_t CURSOR_BLINK_MS = 300;
-  static const uint16_t FAULT_LIT_MS = 600;      // faults: whole board lit before the sweep
-  static const uint16_t FAULT_TURN_MS = 1200;    // one turn of the sweep
+  static const uint16_t FAULT_LIT_MS = 600;      // faults: whole board lit before the ripple
+  static const uint16_t RIPPLE_MS = 2400;        // the ripple intro (aiming and faults)
+  static const uint16_t RIPPLE_FADE_MS = 300;    //   dark at its end
+  static const uint8_t RIPPLE_SPEED = 5, RIPPLE_GAP = 26, RIPPLE_WIDTH = 9;   // tenths of a lamp
   static const uint8_t FAULT_SHOW = 4, FAULT_BLINKS = 6;
 
   enum class Phase : uint8_t { Off, Playing, SolvedAnim, Solved };
@@ -124,7 +126,7 @@ class LightboardLogic {
   // How long a probe runs: size 2 or 3, or 0 for faults (n = wrong lamps shown).
   static uint32_t probeDuration(int n, uint8_t size = 2) {
     uint32_t flashes = (uint32_t)PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS;
-    if (size == 0) return FAULT_LIT_MS + 2UL * FAULT_TURN_MS + PROBE_GAP_MS + FAULT_BLINKS * flashes;
+    if (size == 0) return FAULT_LIT_MS + RIPPLE_MS + PROBE_GAP_MS + FAULT_BLINKS * flashes;
     uint32_t chase = (uint32_t)PROBE_STEP_MS * (size == 3 ? 8 : 4) * PROBE_TURNS;
     return chase + PROBE_GAP_MS + (n > 0 ? (uint32_t)n * flashes : PROBE_NONE_MS);
   }
@@ -135,7 +137,7 @@ class LightboardLogic {
       return true;
     }
     if (!fits(x, y, size)) return false;
-    if (!cursorSize_) cursorSweepAt_ = now;       // newly shown: sweep the board first
+    if (!cursorSize_) cursorSweepAt_ = now;       // newly shown: ripple across the board first
     cursorX_ = x;
     cursorY_ = y;
     cursorSize_ = size;
@@ -211,7 +213,7 @@ class LightboardLogic {
         if (probing_) return probeSize_ ? probeLamps(now) : faultLamps(now);
         if (cursorSize_) {
           uint32_t t = now - cursorSweepAt_;
-          if (t < 2UL * FAULT_TURN_MS) return sweepLamps(t);
+          if (t < RIPPLE_MS) return rippleLamps(t);
           bool on = ((now - cursorAt_) / CURSOR_BLINK_MS) % 2 == 0;
           return on ? square(cursorX_, cursorY_, cursorSize_) : 0;   // the rest of the board dark
         }
@@ -265,40 +267,41 @@ class LightboardLogic {
     return lit;                                   // the rest of the board stays dark
   }
 
-  // Angle of each lamp round the board's centre, 0..255 clockwise from straight up.
-  static uint8_t lampAngle(uint8_t i) {
+  // Distance of each lamp from the board's centre, in tenths of a lamp.
+  static uint8_t lampDist(uint8_t i) {
     static uint8_t table[LAMPS];
     static bool ready = false;
     if (!ready) {
       for (uint8_t k = 0; k < LAMPS; k++) {
         float dx = (k % COLS) - (COLS - 1) / 2.0f, dy = (k / COLS) - (ROWS - 1) / 2.0f;
-        float a = atan2f(dx, -dy);                      // 0 = up, clockwise (rows go down)
-        if (a < 0) a += 6.2831853f;
-        table[k] = (uint8_t)(a * 256.0f / 6.2831853f);
+        table[k] = (uint8_t)(sqrtf(dx * dx + dy * dy) * 10.0f + 0.5f);
       }
       ready = true;
     }
     return table[i];
   }
 
-  // A loading-circle sweep round the whole board: a quarter-turn wedge, one turn per
-  // FAULT_TURN_MS, t ms in.
-  static uint64_t sweepLamps(uint32_t t) {
-    uint8_t arm = (uint8_t)((t % FAULT_TURN_MS) * 256UL / FAULT_TURN_MS);
+  // Ripple: rings of light spread out from the middle of the board, t ms in. A ring moves
+  // RIPPLE_SPEED tenths of a lamp per 100 ms; a new one every RIPPLE_GAP tenths; each ring
+  // is RIPPLE_WIDTH tenths thick. Dark for the last RIPPLE_FADE_MS.
+  static uint64_t rippleLamps(uint32_t t) {
+    if (t + RIPPLE_FADE_MS >= RIPPLE_MS) return 0;
+    int32_t front = (int32_t)(t * RIPPLE_SPEED / 100);
     uint64_t lit = 0;
-    for (uint8_t i = 0; i < LAMPS; i++)
-      if ((uint8_t)(arm - lampAngle(i)) < 64) lit |= bit64(i);
+    for (uint8_t i = 0; i < LAMPS; i++) {
+      int32_t x = front - lampDist(i);
+      if (x > 0 && x % RIPPLE_GAP < RIPPLE_WIDTH) lit |= bit64(i);
+    }
     return lit;
   }
 
-  // Faults: whole board lit, then a loading-circle sweep (a quarter-turn wedge) goes round
-  // twice, a gap, then only the chosen wrong lamps blink.
+  // Faults: whole board lit, then the ripple, a gap, then only the chosen wrong lamps blink.
   uint64_t faultLamps(uint32_t now) const {
     uint32_t t = now - probeAt_;
     if (t < FAULT_LIT_MS) return lampMask();
     t -= FAULT_LIT_MS;
-    if (t < 2UL * FAULT_TURN_MS) return sweepLamps(t);
-    t -= 2UL * FAULT_TURN_MS;
+    if (t < RIPPLE_MS) return rippleLamps(t);
+    t -= RIPPLE_MS;
     if (t < PROBE_GAP_MS) return 0;
     return flashes(faultMask_, FAULT_BLINKS, t - PROBE_GAP_MS);
   }

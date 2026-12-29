@@ -118,9 +118,9 @@ python -m teamdefuse --sim --windowed --fast
 
        | Banked | Clue |
        |---|---|
-       | 1–2 | **2×2 scan.** A sweep goes round the whole Lightboard twice, then it goes dark except a blinking 2×2 cursor (see `docs/lightboard_2x2_bank.gif`, and `lightboard_2x2_none_right.gif`); it stays dark until the scan ends. The buttons move it (red left, green right, blue up, yellow down); the key fires it. Its four lamps chase round clockwise twice, like a loading circle, then all four flash once for each lamp that's right, or stay dark for 5 s if none are. |
+       | 1–2 | **2×2 scan.** Rings of light ripple out from the middle of the Lightboard, then it goes dark except a blinking 2×2 cursor (see `docs/lightboard_2x2_bank.gif`, and `lightboard_2x2_none_right.gif`); it stays dark until the scan ends. The buttons move it (red left, green right, blue up, yellow down); the key fires it. Its four lamps chase round clockwise twice, like a loading circle, then all four flash once for each lamp that's right, or stay dark for 5 s if none are. |
        | 3–4 | **3×3 scan.** The same with a 3×3 square (the chase goes round its edge; up to 9 flashes). See `docs/lightboard_3x3_bank.gif`. |
-       | 5 | **Fault scan.** No aiming: the whole board lights, a loading-circle sweep goes round it twice, then only (up to) 4 wrong lamps blink. The chain stops at 5, so it must be banked. See `docs/lightboard_fault_scan.gif`. |
+       | 5 | **Fault scan.** No aiming: the whole board lights, rings ripple out from the middle, then only (up to) 4 wrong lamps blink. The chain stops at 5, so it must be banked. See `docs/lightboard_fault_scan.gif`. |
 
      * The screen shows the question (text answers as lamps in the button colours, or a
        picture grid), the score, the bank ladder, and a **radar of the Lightboard**: its 56

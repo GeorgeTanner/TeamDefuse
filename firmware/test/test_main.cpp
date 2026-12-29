@@ -473,8 +473,10 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   CHECK(lb.setCursor(1, 0, 3, 1000));
   uint64_t sq = L::square(1, 0, 3);
   CHECK(popcount64(sq) == 9);
-  uint64_t sw = lb.lamps(1010);                   // first the sweep round the whole board
-  CHECK(sw != 0 && sw != L::lampMask() && (sw & L::lamp(3, 0)) && !(sw & L::lamp(4, 6)));
+  // First the ripple: at 0.2 s the first ring is round the middle, corners dark
+  uint64_t rp = lb.lamps(1200);
+  CHECK((rp & L::lamp(3, 3)) && (rp & L::lamp(4, 3)) && !(rp & L::lamp(0, 0)) && !(rp & L::lamp(7, 6)));
+  CHECK(lb.lamps(3000) & L::lamp(0, 0));          // 2 s: a ring has reached the corners
   CHECK(lb.lamps(1000 + 2400) == sq && lb.lamps(1000 + 2400 + 300) == 0);   // then only the cursor blinks
   CHECK(lb.setCursor(2, 0, 3, 3750));             // moved: shows at once, no new sweep
   CHECK(lb.lamps(3750) == L::square(2, 0, 3));
@@ -496,9 +498,10 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   CHECK(lb.faults(t0, 1234) == 4);
   CHECK(lb.faultMask() == L::effect(L::toggle(2, 1)));
   CHECK(lb.lamps(t0 + 100) == L::lampMask());                             // all lit
-  uint64_t sweep = lb.lamps(t0 + 600 + 10);                               // a wedge at the top
-  CHECK(sweep != 0 && sweep != L::lampMask() && (sweep & L::lamp(3, 0)));   // the wedge trails the arm
-  CHECK(lb.lamps(t0 + 600 + 300) & L::lamp(7, 1));                         // quarter turn: top right
+  CHECK(lb.lamps(t0 + 600 + 10) == 0);                 // the ripple starts dark
+  uint64_t rp2 = lb.lamps(t0 + 600 + 200);              // a ring round the middle
+  CHECK((rp2 & L::lamp(3, 3)) && !(rp2 & L::lamp(0, 0)));
+  CHECK(lb.lamps(t0 + 600 + 2200) == 0);               // dark at its end
   uint32_t bl = t0 + 600 + 2400 + 500;
   CHECK(lb.lamps(bl) == lb.faultMask() && lb.lamps(bl + 400) == 0);
   CHECK(L::probeDuration(4, 0) == 600 + 2400 + 500 + 6 * 700);

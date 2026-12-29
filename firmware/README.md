@@ -135,18 +135,18 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   paused are ignored, so the board resumes exactly where it was on `ENABLE`.
 * **CAPTCHA clues** (the Q sends these when the players bank answers; the result is only
   ever shown on the lamps):
-  * `CMD:CURSOR:<x>:<y>:<size>`: when it first appears, a loading-circle sweep goes round
-    the whole board twice; then the board goes dark except the size×size square (2 or 3)
+  * `CMD:CURSOR:<x>:<y>:<size>`: when it first appears, rings of light ripple out from the
+    middle of the board (2.4 s); then the board goes dark except the size×size square (2 or 3)
     whose top left lamp is (x, y), which blinks while the players aim. Moving it restarts
     the blink. Size 0 clears it. Animation: `docs/lightboard_2x2_bank.gif`.
   * `CMD:PROBE:<x>:<y>:<size>`: that square's outer lamps chase clockwise for two turns,
     0.5 s dark, then the whole square flashes once per lamp in it that matches the target,
     or stays dark for 5 s if none do.
-  * `CMD:FAULTS`: the whole board lights, a quarter-turn wedge sweeps round it twice, then
+  * `CMD:FAULTS`: the whole board lights, rings ripple out from the middle, then
     only (up to) 4 wrong lamps, picked at random, blink 6 times.
   * The rest of the board stays dark from aiming until the scan ends, then shows as normal. Reports `EVT:PROBE:<n>` at the
     start and `EVT:PROBE_DONE` at the end (also when `DISABLE` or solving cuts it short;
-    straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*` in
+    straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*`, `RIPPLE_*` in
     `LightboardLogic.h`.
 * **Lamp report:** `LAMPS:<14 hex digits>` (bit i = lamp row × 8 + col) whenever the
   puzzle's lamps change (at most every 200 ms) and every 2 s anyway. It's the puzzle state

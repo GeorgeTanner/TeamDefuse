@@ -41,7 +41,8 @@ class SimLamps:
     made-up set of lamps is wrong (lit; the target is all off)."""
     COLS, ROWS = 8, 7
     STEP, TURNS, GAP, ON, OFF, NONE = 0.15, 2, 0.5, 0.35, 0.35, 5.0
-    CURSOR_BLINK, FAULT_LIT, FAULT_TURN, FAULT_SHOW, FAULT_BLINKS = 0.3, 0.6, 1.2, 4, 6
+    CURSOR_BLINK, FAULT_LIT, FAULT_SHOW, FAULT_BLINKS = 0.3, 0.6, 4, 6
+    RIPPLE, RIPPLE_FADE, RIPPLE_SPEED, RIPPLE_GAP, RIPPLE_WIDTH = 2.4, 0.3, 50, 26, 9   # tenths of a lamp (speed: per s)
     RING = {2: [(0, 0), (1, 0), (1, 1), (0, 1)],
             3: [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1)]}
 
@@ -63,7 +64,7 @@ class SimLamps:
     def duration(cls, n: int, size: int) -> float:
         flash = cls.ON + cls.OFF
         if size == 0:
-            return cls.FAULT_LIT + 2 * cls.FAULT_TURN + cls.GAP + cls.FAULT_BLINKS * flash
+            return cls.FAULT_LIT + cls.RIPPLE + cls.GAP + cls.FAULT_BLINKS * flash
         return cls.STEP * len(cls.RING[size]) * cls.TURNS + cls.GAP + (n * flash if n > 0 else cls.NONE)
 
     def start_probe(self, x, y, size, now) -> int:
@@ -101,9 +102,9 @@ class SimLamps:
                 if t < self.FAULT_LIT:
                     return {(c, r) for r in range(self.ROWS) for c in range(self.COLS)}
                 t -= self.FAULT_LIT
-                if t < 2 * self.FAULT_TURN:
-                    return self.sweep(t)
-                return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - 2 * self.FAULT_TURN - self.GAP) else set()
+                if t < self.RIPPLE:
+                    return self.ripple(t)
+                return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - self.RIPPLE - self.GAP) else set()
             sq = self.square(x, y, size)
             on = set()                               # the rest of the board stays dark
             ring = self.RING[size]
@@ -114,21 +115,23 @@ class SimLamps:
             elif self._flashes(n, t - chase - self.GAP):
                 on |= sq
             return on
-        if self.cursor:                          # aiming: sweep, then only the cursor blinks
-            if now - self.cursor_sweep_at < 2 * self.FAULT_TURN:
-                return self.sweep(now - self.cursor_sweep_at)
+        if self.cursor:                          # aiming: ripple, then only the cursor blinks
+            if now - self.cursor_sweep_at < self.RIPPLE:
+                return self.ripple(now - self.cursor_sweep_at)
             x, y, size = self.cursor
             return self.square(x, y, size) if int((now - self.cursor_at) / self.CURSOR_BLINK) % 2 == 0 else set()
         return on
 
-    def sweep(self, t: float) -> set:
-        """A quarter-turn wedge going round the whole board, clockwise from the top."""
-        arm = (t % self.FAULT_TURN) / self.FAULT_TURN * 2 * math.pi
+    def ripple(self, t: float) -> set:
+        """Rings of light spreading out from the middle of the board (LightboardLogic::rippleLamps)."""
+        if t + self.RIPPLE_FADE >= self.RIPPLE:
+            return set()
+        front = int(t * 1000 * self.RIPPLE_SPEED / 1000)        # tenths of a lamp, like the firmware
         out = set()
         for r in range(self.ROWS):
             for c in range(self.COLS):
-                a = math.atan2(c - 3.5, -(r - 3.0)) % (2 * math.pi)
-                if (arm - a) % (2 * math.pi) < math.pi / 2:
+                x = front - int(math.hypot(c - 3.5, r - 3.0) * 10 + 0.5)
+                if x > 0 and x % self.RIPPLE_GAP < self.RIPPLE_WIDTH:
                     out.add((c, r))
         return out
 
@@ -137,7 +140,7 @@ class SimLamps:
             self.cursor = None
             return
         if self.cursor is None:
-            self.cursor_sweep_at = now           # newly shown: sweep the board first
+            self.cursor_sweep_at = now           # newly shown: ripple across the board first
         self.cursor, self.cursor_at = (x, y, size), now
 
 
