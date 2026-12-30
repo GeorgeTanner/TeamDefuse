@@ -501,10 +501,20 @@ TEST(test_lightboard_cursor_3x3_probe_and_faults) {
   CHECK(lb.lamps(t0 + 600 + 10) == 0);                 // the ripple starts dark
   uint64_t rp2 = lb.lamps(t0 + 600 + 200);              // a ring round the middle
   CHECK((rp2 & L::lamp(3, 3)) && !(rp2 & L::lamp(0, 0)));
-  CHECK(lb.lamps(t0 + 600 + 2200) == 0);               // dark at its end
-  uint32_t bl = t0 + 600 + 2400 + 500;
-  CHECK(lb.lamps(bl) == lb.faultMask() && lb.lamps(bl + 400) == 0);
-  CHECK(L::probeDuration(4, 0) == 600 + 2400 + 500 + 6 * 700);
+  // Rain takes over 0.6 s before the ripple ends; drops fall from the top row
+  uint32_t rain = t0 + 600 + 1800;
+  CHECK(L::drop(2, 0, 0) == L::lamp(2, 0) && L::drop(2, 0, 250) == (L::lamp(2, 0) | L::lamp(2, 1) | L::lamp(2, 2)));
+  CHECK(L::drop(2, 0, 2000) == 0);                                        // fallen off the bottom
+  CHECK(L::drop(2, 0, 2000, 3) == L::lamp(2, 3));                         // a landing drop stays put
+  uint64_t mid = 0;
+  for (uint32_t t = rain; t < rain + 1500; t += 50) mid |= lb.lamps(t);
+  CHECK(popcount64(mid) > 12);                                           // it really rains
+  // By the end of the rain every drop has landed: only the wrong lamps are lit
+  uint32_t landed = rain + 2000;
+  CHECK(lb.lamps(landed - 10) == lb.faultMask() && lb.lamps(landed + 100) == lb.faultMask());
+  uint32_t bl = landed + 500;
+  CHECK(lb.lamps(bl) == lb.faultMask() && lb.lamps(bl + 400) == 0);       // then they blink
+  CHECK(L::probeDuration(4, 0) == 600 + 1800 + 2000 + 500 + 6 * 700);
 }
 
 // =============================================================================== wires

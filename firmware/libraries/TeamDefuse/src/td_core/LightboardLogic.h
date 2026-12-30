@@ -26,8 +26,9 @@
 //    clockwise like a loading circle for two turns, then the whole square flashes once per
 //    lamp in it that matches the target (counted when the probe starts), or stays dark for
 //    5 s if none do.
-//  * Faults (CMD:FAULTS): the whole board lights, then the ripple, then only (up to) four
-//    wrong lamps, picked at random, blink.
+//  * Faults (CMD:FAULTS): the whole board lights, then the ripple, which turns into rain;
+//    the last drops land on (up to) four wrong lamps, picked at random, which stay lit and
+//    then blink.
 // The rest of the board stays dark from aiming until a probe ends. Each reports
 // EVT:PROBE:<n> at the start (n = lamps right, or wrong lamps shown) and EVT:PROBE_DONE at
 // the end (also when DISABLE or solving cuts it short).
@@ -54,6 +55,14 @@ class LightboardLogic {
   static const uint16_t RIPPLE_FADE_MS = 300;    //   dark at its end
   static const uint8_t RIPPLE_SPEED = 5, RIPPLE_GAP = 26, RIPPLE_WIDTH = 9;   // tenths of a lamp
   static const uint8_t FAULT_SHOW = 4, FAULT_BLINKS = 6;
+  // Faults: rain takes over from the ripple; its last drops land on the wrong lamps.
+  static const uint16_t RAIN_OVERLAP_MS = 600;   // rain starts this long before the ripple ends
+  static const uint16_t RAIN_MS = 2000;          // rain, from its start until every drop has landed
+  static const uint8_t RAIN_SPEED = 10;          // rows per second
+  static const uint8_t RAIN_TAIL = 2;            // lamps trailing each drop
+  static const uint8_t RAIN_DROPS = 14;          // background drops
+  static const uint16_t RAIN_DROPS_UNTIL = 1000; // background drops start before this
+  static const uint16_t RAIN_LAND_FROM = 500, RAIN_LAND_STEP = 220;   // landing drops' starts
 
   enum class Phase : uint8_t { Off, Playing, SolvedAnim, Solved };
 
@@ -126,7 +135,8 @@ class LightboardLogic {
   // How long a probe runs: size 2 or 3, or 0 for faults (n = wrong lamps shown).
   static uint32_t probeDuration(int n, uint8_t size = 2) {
     uint32_t flashes = (uint32_t)PROBE_FLASH_ON_MS + PROBE_FLASH_OFF_MS;
-    if (size == 0) return FAULT_LIT_MS + RIPPLE_MS + PROBE_GAP_MS + FAULT_BLINKS * flashes;
+    if (size == 0)
+      return FAULT_LIT_MS + RIPPLE_MS - RAIN_OVERLAP_MS + RAIN_MS + PROBE_GAP_MS + FAULT_BLINKS * flashes;
     uint32_t chase = (uint32_t)PROBE_STEP_MS * (size == 3 ? 8 : 4) * PROBE_TURNS;
     return chase + PROBE_GAP_MS + (n > 0 ? (uint32_t)n * flashes : PROBE_NONE_MS);
   }
@@ -166,9 +176,32 @@ class LightboardLogic {
       uint8_t i = (uint8_t)rng.below(LAMPS);
       if (wrong & bit64(i)) faultMask_ |= bit64(i);
     }
+    for (uint8_t k = 0; k < RAIN_DROPS; k++) {
+      rainCol_[k] = (uint8_t)rng.below(COLS);
+      rainAt_[k] = (uint16_t)rng.below(RAIN_DROPS_UNTIL);
+    }
     return startProbe(0, 0, 0, popcount64(faultMask_), now);
   }
   uint64_t faultMask() const { return faultMask_; }
+
+  // One drop in column `col` that started `start` ms into the rain, t ms in: its head
+  // and the lamps trailing above it. If it lands (row < ROWS), it stops on that row and
+  // its tail drains into it.
+  static uint64_t drop(uint8_t col, uint32_t start, uint32_t t, int8_t land = ROWS) {
+    if (t < start) return 0;
+    int32_t head = (int32_t)((t - start) * RAIN_SPEED / 1000);
+    uint64_t lit = 0;
+    for (int32_t r = head - RAIN_TAIL; r <= head; r++) {
+      if (r < 0) continue;
+      if (r >= land && land < ROWS) {
+        lit |= lamp(col, (uint8_t)land);
+        continue;
+      }
+      if (r < ROWS) lit |= lamp(col, (uint8_t)r);
+    }
+    if (land < ROWS && head >= land) lit |= lamp(col, (uint8_t)land);
+    return lit;
+  }
 
   bool probing() const { return probing_; }
 
@@ -300,10 +333,24 @@ class LightboardLogic {
     uint32_t t = now - probeAt_;
     if (t < FAULT_LIT_MS) return lampMask();
     t -= FAULT_LIT_MS;
-    if (t < RIPPLE_MS) return rippleLamps(t);
-    t -= RIPPLE_MS;
-    if (t < PROBE_GAP_MS) return 0;
+    uint64_t lit = t < RIPPLE_MS ? rippleLamps(t) : 0;
+    uint32_t rainStart = RIPPLE_MS - RAIN_OVERLAP_MS;
+    if (t < rainStart) return lit;
+    t -= rainStart;
+    if (t < RAIN_MS) return lit | rainLamps(t);
+    t -= RAIN_MS;
+    if (t < PROBE_GAP_MS) return faultMask_;          // landed: the wrong lamps hold, then blink
     return flashes(faultMask_, FAULT_BLINKS, t - PROBE_GAP_MS);
+  }
+
+  uint64_t rainLamps(uint32_t t) const {
+    uint64_t lit = 0;
+    for (uint8_t k = 0; k < RAIN_DROPS; k++) lit |= drop(rainCol_[k], rainAt_[k], t);
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < LAMPS; i++)              // one drop lands on each wrong lamp
+      if (faultMask_ & bit64(i))
+        lit |= drop(i % COLS, RAIN_LAND_FROM + RAIN_LAND_STEP * k++, t, (int8_t)(i / COLS));
+    return lit;
   }
 
   void endProbe() {
@@ -330,6 +377,8 @@ class LightboardLogic {
   uint8_t cursorX_ = 0, cursorY_ = 0, cursorSize_ = 0;
   uint32_t cursorAt_ = 0, cursorSweepAt_ = 0;
   uint64_t faultMask_ = 0;
+  uint8_t rainCol_[RAIN_DROPS] = {0};
+  uint16_t rainAt_[RAIN_DROPS] = {0};
   int probeN_ = 0;
   uint32_t probeAt_ = 0;
   uint32_t lastSentAt_ = 0, since_ = 0;

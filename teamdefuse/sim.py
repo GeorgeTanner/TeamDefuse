@@ -42,6 +42,8 @@ class SimLamps:
     COLS, ROWS = 8, 7
     STEP, TURNS, GAP, ON, OFF, NONE = 0.15, 2, 0.5, 0.35, 0.35, 5.0
     CURSOR_BLINK, FAULT_LIT, FAULT_SHOW, FAULT_BLINKS = 0.3, 0.6, 4, 6
+    RAIN_OVERLAP, RAIN, RAIN_SPEED, RAIN_TAIL, RAIN_DROPS, RAIN_DROPS_UNTIL = 0.6, 2.0, 10, 2, 14, 1.0
+    RAIN_LAND_FROM, RAIN_LAND_STEP = 0.5, 0.22
     RIPPLE, RIPPLE_FADE, RIPPLE_SPEED, RIPPLE_GAP, RIPPLE_WIDTH = 2.4, 0.3, 50, 26, 9   # tenths of a lamp (speed: per s)
     RING = {2: [(0, 0), (1, 0), (1, 1), (0, 1)],
             3: [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1)]}
@@ -54,6 +56,7 @@ class SimLamps:
         self.cursor_sweep_at = 0.0
         self.probe: tuple[int, int, int, int, float] | None = None   # x, y, size (0 faults), n, start
         self.faults: set = set()
+        self.rain: list = []
         self.rnd = rnd
 
     @staticmethod
@@ -64,7 +67,7 @@ class SimLamps:
     def duration(cls, n: int, size: int) -> float:
         flash = cls.ON + cls.OFF
         if size == 0:
-            return cls.FAULT_LIT + cls.RIPPLE + cls.GAP + cls.FAULT_BLINKS * flash
+            return cls.FAULT_LIT + cls.RIPPLE - cls.RAIN_OVERLAP + cls.RAIN + cls.GAP + cls.FAULT_BLINKS * flash
         return cls.STEP * len(cls.RING[size]) * cls.TURNS + cls.GAP + (n * flash if n > 0 else cls.NONE)
 
     def start_probe(self, x, y, size, now) -> int:
@@ -75,6 +78,8 @@ class SimLamps:
 
     def start_faults(self, now) -> int:
         self.faults = set(self.rnd.sample(sorted(self.wrong), min(self.FAULT_SHOW, len(self.wrong))))
+        self.rain = [(self.rnd.randrange(self.COLS), self.rnd.uniform(0, self.RAIN_DROPS_UNTIL))
+                     for _ in range(self.RAIN_DROPS)]
         self.cursor = None
         self.probe = (0, 0, 0, len(self.faults), now)
         return len(self.faults)
@@ -102,9 +107,17 @@ class SimLamps:
                 if t < self.FAULT_LIT:
                     return {(c, r) for r in range(self.ROWS) for c in range(self.COLS)}
                 t -= self.FAULT_LIT
-                if t < self.RIPPLE:
-                    return self.ripple(t)
-                return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - self.RIPPLE - self.GAP) else set()
+                lit = self.ripple(t) if t < self.RIPPLE else set()
+                start = self.RIPPLE - self.RAIN_OVERLAP
+                if t < start:
+                    return lit
+                t -= start
+                if t < self.RAIN:
+                    return lit | self.rain_lamps(t)
+                t -= self.RAIN
+                if t < self.GAP:
+                    return set(self.faults)          # landed: the wrong lamps hold, then blink
+                return set(self.faults) if self._flashes(self.FAULT_BLINKS, t - self.GAP) else set()
             sq = self.square(x, y, size)
             on = set()                               # the rest of the board stays dark
             ring = self.RING[size]
@@ -121,6 +134,30 @@ class SimLamps:
             x, y, size = self.cursor
             return self.square(x, y, size) if int((now - self.cursor_at) / self.CURSOR_BLINK) % 2 == 0 else set()
         return on
+
+    def drop(self, col: int, start: float, t: float, land: int | None = None) -> set:
+        """One rain drop (LightboardLogic::drop): head plus tail; a landing drop stops on
+        row `land` and its tail drains into it."""
+        if t < start:
+            return set()
+        head = int((t - start) * self.RAIN_SPEED)
+        out = set()
+        for r in range(head - self.RAIN_TAIL, head + 1):
+            if r < 0:
+                continue
+            if land is not None and r >= land:
+                out.add((col, land))
+            elif r < self.ROWS:
+                out.add((col, r))
+        return out
+
+    def rain_lamps(self, t: float) -> set:
+        out = set()
+        for col, start in self.rain:
+            out |= self.drop(col, start, t)
+        for k, (c, r) in enumerate(sorted(self.faults, key=lambda p: p[1] * self.COLS + p[0])):
+            out |= self.drop(c, self.RAIN_LAND_FROM + self.RAIN_LAND_STEP * k, t, land=r)
+        return out
 
     def ripple(self, t: float) -> set:
         """Rings of light spreading out from the middle of the board (LightboardLogic::rippleLamps)."""

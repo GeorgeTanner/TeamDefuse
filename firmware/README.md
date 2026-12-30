@@ -142,11 +142,12 @@ Open Serial Monitor at 115200 with the line ending set to *Newline*. The board p
   * `CMD:PROBE:<x>:<y>:<size>`: that square's outer lamps chase clockwise for two turns,
     0.5 s dark, then the whole square flashes once per lamp in it that matches the target,
     or stays dark for 5 s if none do.
-  * `CMD:FAULTS`: the whole board lights, rings ripple out from the middle, then
-    only (up to) 4 wrong lamps, picked at random, blink 6 times.
+  * `CMD:FAULTS`: the whole board lights, rings ripple out from the middle and
+    turn into rain (drops falling down the columns); the last drops land on (up to) 4
+    wrong lamps, picked at random, which stay lit for 0.5 s and then blink 6 times.
   * The rest of the board stays dark from aiming until the scan ends, then shows as normal. Reports `EVT:PROBE:<n>` at the
     start and `EVT:PROBE_DONE` at the end (also when `DISABLE` or solving cuts it short;
-    straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*`, `RIPPLE_*` in
+    straight away if it can't run). Timings: `PROBE_*`, `CURSOR_*`, `FAULT_*`, `RIPPLE_*`, `RAIN_*` in
     `LightboardLogic.h`.
 * **Lamp report:** `LAMPS:<14 hex digits>` (bit i = lamp row × 8 + col) whenever the
   puzzle's lamps change (at most every 200 ms) and every 2 s anyway. It's the puzzle state
